@@ -1,8 +1,11 @@
 Pi Remote - laptop side
 
-1. Double-click Install-PiRemote.cmd and enter the Pi address and pairing code (for the
-   clipboard and file transfer) and which side of the laptop the Pi's screen is on.
-   Pi Remote then sits in the tray and starts at sign-in.
+1. Run PiRemote-Setup-<version>.exe (no administrator rights needed; installs to
+   %LOCALAPPDATA%\Programs\Pi Remote). When it finishes, Pi Remote asks for the Pi address and
+   pairing code (for the clipboard and file transfer) and which side of the laptop the Pi's
+   screen is on. Pi Remote then sits in the tray and starts at sign-in.
+   Uninstall: Settings > Apps > Installed apps > Pi Remote. Settings and pairing are kept in
+   %APPDATA%\PiRemote unless you choose to delete them.
 2. Settings > Connection > Keyboard and mouse > Pair: type the 4-digit code the Pi shows,
    check the fingerprint on both screens and press Matches on both.
 3. Share from the Pi (mouse icon next to the clock) or from the tray menu. Click Yes on the

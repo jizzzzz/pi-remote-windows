@@ -6,7 +6,7 @@
 # the Pi can send files to this laptop (HTTP + scp); both still use the Pi address and pairing code.
 #   PiRemote.ps1             run and show the settings window (Start menu shortcut)
 #   PiRemote.ps1 -Autostart  run quietly in the tray (sign-in shortcut)
-#   PiRemote.ps1 -Setup      pair with the Pi (also run by Install-PiRemote.cmd)
+#   PiRemote.ps1 -Setup      pair with the Pi (also started by PiRemote-Setup.exe on first install)
 # Opening it while it already runs just brings up the settings window of the running copy.
 param([switch]$Setup, [switch]$Autostart, [switch]$Restart)
 
