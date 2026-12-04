@@ -13,7 +13,7 @@ namespace PiLink
         public const byte IN_CONTROL = 0x01, IN_PING = 0x02, IN_PONG = 0x03, IN_INPUT = 0x20;
         public const int MAX_EVENTS = 8, MAX_DOWN = 16;
 
-        static readonly JavaScriptSerializer Js = new JavaScriptSerializer();
+        static readonly JavaScriptSerializer Js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };   // clipboard text up to 1 MiB
 
         public static string B64(byte[] b) { return Convert.ToBase64String(b); }
 

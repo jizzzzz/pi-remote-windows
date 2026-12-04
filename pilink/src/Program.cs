@@ -88,6 +88,7 @@ namespace PiLink
         }
 
         static bool B(Dictionary<string, object> c, string k) { object v; return c.TryGetValue(k, out v) && v is bool && (bool)v; }
+        static int I(Dictionary<string, object> c, string k) { object v; if (!c.TryGetValue(k, out v) || v == null) return 0; try { return Math.Max(-30000, Math.Min(30000, Convert.ToInt32(v))); } catch { return 0; } }
 
         static void Handle(string cmd, Dictionary<string, object> c, Engine eng, InputCapture input, Store store)
         {
@@ -112,6 +113,17 @@ namespace PiLink
                 case "get_settings": Emit(W.D("ev", "settings", "settings", SettingsObj(store))); break;
                 case "reset_identity": input.Release(); eng.ResetIdentity(); break;
                 case "diag": Emit(W.D("ev", "diag", "raw", input.RawCount, "hook_moves", input.HookMoveCount)); break;
+                // extras (spec section 7)
+                case "clip": eng.SendClip(W.Str(c, "text")); break;
+                case "gesture": eng.Gesture(W.Str(c, "g")); break;
+                case "scroll": input.AddWheel(I(c, "v"), I(c, "h")); break;
+                case "file_answer": eng.FileAnswer(W.Str(c, "fid"), B(c, "accept"), W.Str(c, "dir")); break;
+                case "send_files":
+                    object pv; var paths = new List<string>();
+                    if (c.TryGetValue("paths", out pv) && pv is System.Collections.IEnumerable && !(pv is string))
+                        foreach (var p in (System.Collections.IEnumerable)pv) if (p is string) paths.Add((string)p);
+                    if (paths.Count > 0) eng.SendFiles(paths);
+                    break;
             }
         }
     }

@@ -289,6 +289,14 @@ namespace PiLink
             return (IntPtr)1;
         }
 
+        /// Touchpad scrolling from PiTouch (1/120-notch units, Windows sign: +v = up, +h = right). Only while on the Pi.
+        public void AddWheel(int v, int h)
+        {
+            if (v == 0 && h == 0) return;
+            lock (S) { if (!active) return; wheelV += v; wheelH += h; dirty = true; }
+            wake.Set();
+        }
+
         IntPtr KbHook(int code, IntPtr wp, IntPtr lp)
         {
             if (code < 0) return N.CallNextHookEx(IntPtr.Zero, code, wp, lp);

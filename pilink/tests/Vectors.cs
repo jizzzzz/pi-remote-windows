@@ -107,6 +107,26 @@ static class Vectors
         Check("rx.window 4999", "ok", b.Open(pk[4999], pk[4999].Length) != null ? "ok" : "null");
         Check("rx.window 4999 replay", "null", b.Open(pk[4999], pk[4999].Length) != null ? "ok" : "null");
 
+        // stream channel (spec 7.1)
+        Func<string, byte[]> S = k => Gb("stream", k);
+        var stPcPriv = S("st_pc_x25519_private"); var stPiPriv = S("st_pi_x25519_private");
+        var stPc = C.XPub(stPcPriv); var stPi = C.XPub(stPiPriv);
+        var stInit = C.StInitBytes(pcId, piId, stPc, S("n_pc"));
+        Check("stream", "init_signed_bytes", stInit);
+        Check("stream", "init_sig", C.EdSign(pcPriv, stInit));
+        var stResp = C.StRespBytes(stInit, piId, stPi, S("n_pi"), S("sid"));
+        Check("stream", "resp_signed_bytes", stResp);
+        Check("stream", "resp_sig", C.EdSign(piPriv, stResp));
+        Check("stream.resp_sig verifies", "ok", C.EdVerify(piPub, S("resp_sig"), stResp) ? "ok" : "bad");
+        byte[] sk1, sk2; C.StKeys(C.X25519(stPcPriv, stPi), S("n_pc"), S("n_pi"), pcId, piId, S("sid"), out sk1, out sk2);
+        Check("stream", "k_pc2pi", sk1); Check("stream", "k_pi2pc", sk2);
+        byte[] sk1b, sk2b; C.StKeys(C.X25519(stPiPriv, stPc), S("n_pc"), S("n_pi"), pcId, piId, S("sid"), out sk1b, out sk2b);
+        Check("stream.k_pc2pi (Pi side)", Hex(sk1), Hex(sk1b));
+        var ct0 = C.StreamAead(sk1, true, 0, S("frame0_plaintext"));
+        var wire0 = new byte[4 + ct0.Length]; wire0[3] = (byte)ct0.Length; wire0[2] = (byte)(ct0.Length >> 8); Buffer.BlockCopy(ct0, 0, wire0, 4, ct0.Length);
+        Check("stream", "frame0_on_wire", wire0);
+        Check("stream.frame0 decrypts", Hex(S("frame0_plaintext")), Hex(C.StreamAead(sk1, false, 0, ct0)));
+
         Console.WriteLine("\n{0} passed, {1} failed", passes, fails);
         return fails == 0 ? 0 : 1;
     }

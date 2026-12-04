@@ -122,6 +122,26 @@ namespace PiLink
             kPc2Pi = Slice(okm, 0, 32); kPi2Pc = Slice(okm, 32, 32);
         }
 
+        // ---- stream channel (TCP 4260), spec section 7.1
+        public static byte[] StInitBytes(byte[] pcId, byte[] piId, byte[] ephPc, byte[] nPc) { return Cat(A("PILINK-ST1-INIT"), pcId, piId, ephPc, nPc); }
+        public static byte[] StRespBytes(byte[] init, byte[] piId, byte[] ephPi, byte[] nPi, byte[] sid) { return Cat(A("PILINK-ST1-RESP"), H(init), piId, ephPi, nPi, sid); }
+        public static void StKeys(byte[] shared, byte[] nPc, byte[] nPi, byte[] pcId, byte[] piId, byte[] sid, out byte[] kPc2Pi, out byte[] kPi2Pc)
+        {
+            var okm = Hkdf(shared, Cat(nPc, nPi), Cat(A("PILINK stream v1"), pcId, piId, sid), 64);
+            kPc2Pi = Slice(okm, 0, 32); kPi2Pc = Slice(okm, 32, 32);
+        }
+        /// ChaCha20-Poly1305 with nonce = 4 zero bytes || u64 counter and no AAD (stream frames).
+        public static byte[] StreamAead(byte[] key, bool enc, ulong ctr, byte[] input)
+        {
+            var nonce = new byte[12]; PutU64(nonce, 4, ctr);
+            var c = new Org.BouncyCastle.Crypto.Modes.ChaCha20Poly1305();
+            c.Init(enc, new Org.BouncyCastle.Crypto.Parameters.AeadParameters(new Org.BouncyCastle.Crypto.Parameters.KeyParameter(key), 128, nonce, null));
+            var o = new byte[c.GetOutputSize(input.Length)];
+            int n = c.ProcessBytes(input, 0, input.Length, o, 0);
+            n += c.DoFinal(o, n);   // throws InvalidCipherTextException on a bad tag
+            return n == o.Length ? o : Slice(o, 0, n);
+        }
+
         public static void PutU64(byte[] b, int off, ulong v) { for (int i = 7; i >= 0; i--) { b[off + i] = (byte)v; v >>= 8; } }
         public static ulong GetU64(byte[] b, int off) { ulong v = 0; for (int i = 0; i < 8; i++) v = (v << 8) | b[off + i]; return v; }
     }

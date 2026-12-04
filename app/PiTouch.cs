@@ -249,7 +249,10 @@ public class PiTouch : NativeWindow, IDisposable
     void Fire(string g) { Say("gesture " + g); var e = Gesture; if (e != null) e(g); }
 }
 
-// Runs PiTouch on its own thread and sends what it sees to the Pi (UDP) while OnPi is set.
+// Runs PiTouch on its own thread and hands what it sees to PiLink while OnPi is set (spec 7.4):
+// two-finger scrolling as PiLink "scroll" commands (1/120-notch wheel units, 14 per mm of finger
+// travel, natural direction by default) and gestures as "gesture" commands. Sink is a plain .NET
+// delegate (PiLinkAgent.Send), never a PowerShell script block: it is called on the touch thread.
 // While OnPi, Windows' own touchpad scroll/zoom and 3/4-finger gestures are paused so the
 // laptop doesn't react too; they are restored when OnPi is cleared or on Stop(). PowerShell
 // never gets callbacks from this thread: it reads Logs instead.
@@ -257,8 +260,11 @@ public class PiTouchBridge
 {
     public readonly System.Collections.Concurrent.ConcurrentQueue<string> Logs =
         new System.Collections.Concurrent.ConcurrentQueue<string>();
-    readonly System.Net.Sockets.UdpClient udp = new System.Net.Sockets.UdpClient();
-    readonly string prefix, restoreFile;
+    public volatile Action<string> Sink;            // one JSON command line to PiLink.exe
+    public volatile bool Natural = true;            // fingers up = content up
+    const double UnitsPerMm = 14.0;
+    double remV, remH;                              // fractions of a wheel unit not sent yet
+    readonly string restoreFile;
     System.Threading.Thread thread;
     PiTouch touch;
     volatile bool onPi;
@@ -272,10 +278,8 @@ public class PiTouchBridge
     static readonly string[] GestureKeys = { "ThreeFingerSlideEnabled", "FourFingerSlideEnabled",
                                              "ThreeFingerTapEnabled", "FourFingerTapEnabled" };
 
-    public PiTouchBridge(string host, int port, string token, string restoreFile)
+    public PiTouchBridge(string restoreFile)
     {
-        udp.Connect(host, port);
-        prefix = "PRT1 " + token + " ";
         this.restoreFile = restoreFile;
         RestoreAfterCrash();
     }
@@ -288,8 +292,8 @@ public class PiTouchBridge
             {
                 touch = new PiTouch();
                 touch.Log += s => Logs.Enqueue(s);
-                touch.Scroll += (dx, dy) => { if (onPi) Send(string.Format(System.Globalization.CultureInfo.InvariantCulture, "s {0:0.###} {1:0.###}", dx, dy)); };
-                touch.Gesture += g => { if (onPi) Send("g " + g); };
+                touch.Scroll += (dx, dy) => { if (onPi) SendScroll(dx, dy); };
+                touch.Gesture += g => { if (onPi) Send("{\"cmd\":\"gesture\",\"g\":\"" + g + "\"}"); };   // names are [a-z0-9_]
                 Application.Run();
                 touch.Dispose();
             }
@@ -314,12 +318,25 @@ public class PiTouchBridge
             try { touch.PostQuit(); } catch { }
             thread.Join(2000);
         }
-        udp.Close();
     }
 
-    void Send(string s)
+    void Send(string line)
     {
-        try { var b = System.Text.Encoding.ASCII.GetBytes(prefix + s); udp.Send(b, b.Length); } catch { }
+        var s = Sink;
+        if (s != null) { try { s(line); } catch { } }
+    }
+
+    // dx right, dy down, in mm of finger travel. Wheel sign as Windows: +v = up, +h = right.
+    // Natural: fingers up (dy < 0) move the content up = scroll down = negative v.
+    void SendScroll(double dx, double dy)
+    {
+        double k = Natural ? 1 : -1;
+        remV += dy * UnitsPerMm * k;
+        remH += -dx * UnitsPerMm * k;
+        int v = (int)Math.Truncate(remV), h = (int)Math.Truncate(remH);
+        if (v == 0 && h == 0) return;
+        remV -= v; remH -= h;
+        Send("{\"cmd\":\"scroll\",\"v\":" + v + ",\"h\":" + h + "}");
     }
 
     // ---------------------------------------------------------------- pause Windows gestures

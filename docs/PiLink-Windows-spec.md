@@ -12,9 +12,10 @@ You choose the language and tooling on Windows.
 
 ## 0. Ground rules
 
-1. **Don't break the current app.** Keep the existing Lan Mouse + HTTP mode working and as the
-   default. Add a setting **Mode: Lan Mouse (current) | PiLink (beta)**. Remove the old path only
-   when we tell you the switch-over is happening.
+1. **The switch-over on the Pi is done (4 Dec 2026).** Lan Mouse, the pi-remote HTTP API
+   (TCP 4250, `X-Token`) and the gesture port (UDP 4251) **no longer exist on the Pi**. PiLink is the
+   only mode. Remove the old Lan Mouse / HTTP / 4251 code paths and their settings from the app.
+   Clipboard, file transfer and gestures now go over PiLink (section 7).
 2. **No fixed IP addresses anywhere.** The user never types an IP. Devices are found by discovery
    and identified by their keys. Both the Pi's and the PC's IP can change at any time.
 3. **No inbound firewall rule should be needed.** The PC always starts the conversation, from an
@@ -338,10 +339,97 @@ Convert from the low-level hook's scan code:
 - Ignore the fake shift / Ctrl events Windows injects around AltGr and extended keys (for example
   the `LLKHF_INJECTED` flag, and the fake `0x2A` / `0x1D` scan codes).
 
-## 7. Not in this phase
+## 7. Clipboard, files and gestures
 
-Clipboard sharing and *Send to PC* file transfer will move onto the PiLink channel in a later spec.
-Until then, keep using the existing HTTP endpoints for them. Don't build them on PiLink yet.
+### 7.1 Stream channel (TCP, same port 4260)
+
+Data too big for one datagram uses an encrypted **TCP connection to the Pi's port 4260**. The PC
+always opens it, so it still needs no inbound firewall rule. Use **one request per connection**,
+and close the connection when it's done.
+
+- **Framing:** every frame is a `u32` big-endian length followed by that many bytes.
+- **Handshake:** the same as 5.1, but with its own labels and key info. Frames 1 and 2 are
+  plaintext `"PL1" 0x01 JSON`:
+  ```
+  ST1  PC→Pi  {"t":"st_init","from":<PC id>,"to":<Pi id>,"eph":..,"n":<16>,"sig":..}
+              sig = Ed25519_sign(id_priv_pc, "PILINK-ST1-INIT" || pc_id || pi_id || eph_pc || n_pc)
+  ST2  Pi→PC  {"t":"st_resp","from":<Pi id>,"eph":..,"n":..,"sid":<8>,"sig":..}
+              sig = Ed25519_sign(id_priv_pi, "PILINK-ST1-RESP" || H(init_signed_bytes) || pi_id || eph_pi || n_pi || sid)
+  okm = HKDF-SHA256(ikm=X25519(eph,eph), salt=n_pc || n_pi,
+                    info="PILINK stream v1" || pc_id || pi_id || sid, length=64)
+  k_pc2pi = okm[0:32]
+  k_pi2pc = okm[32:64]
+  ```
+  Verify ST2's signature. An unpaired PC or a bad signature gets the connection closed with no
+  reply.
+- **Encrypted frames, after the handshake:**
+  - ChaCha20-Poly1305 with the direction key.
+  - nonce = 4 zero bytes || `u64` counter. The counter starts at 0 for each direction and goes up
+    by 1 per frame.
+  - No AAD.
+  - Plaintext = 1 kind byte + payload. Kinds: `0x01` JSON, `0x02` data (up to 64 KiB), `0x03` end
+    of data.
+- **Limits:** the Pi gives up after 10 s in the handshake and 30 s between frames, and accepts at
+  most 4 streams at once.
+- **Requests**, each a JSON frame from the PC:
+
+| Request | Pi answers |
+|---|---|
+| `{"op":"clip_pull","cid":"<cid>"}` | `{"ok":true,"len":N}`, then data frames and end. Or `{"ok":false,"error":"gone"}` (a newer copy replaced it, or sharing is off): ignore it. |
+| `{"op":"clip_push","len":N}` | `{"ok":true}`. Then the PC sends data frames and end, and the Pi answers `{"ok":true}`. Only while sharing with this PC; at most 1 MiB of UTF-8. |
+| `{"op":"file_pull","fid":"<fid>"}` | `{"ok":true,"name":..,"size":N}`, then data frames and end. Or `{"ok":false,"error":"gone"}`. |
+| `{"op":"file_push","name":"..","size":N}` | `{"ok":true}` or `{"ok":false,"error":"not enough space"\|"bad size"}`. Then the PC sends exactly `size` bytes as data frames and end, and the Pi answers `{"ok":true,"saved_as":"name.ext"}`. |
+
+### 7.2 Clipboard (text only, only while sharing with this PC)
+
+- **Pi → PC:** control `{"t":"clip","cid":..,"text":".."}` when the text is at most 700 bytes of
+  UTF-8. Otherwise `{"t":"clip","cid":..,"len":N}`, and the PC fetches it with `clip_pull`. Put the
+  text on the Windows clipboard.
+- **PC → Pi:** watch the Windows clipboard (`AddClipboardFormatListener`, `CF_UNICODETEXT`).
+  - At most 700 bytes: send control `{"t":"clip","cid":"pc:<n>","text":".."}`.
+  - Larger, up to 1 MiB: use the `clip_push` stream.
+  - Bigger copies stay local.
+- **Never echo back** text you just received from the Pi. The Pi doesn't echo either.
+- Sync only copies made **after** sharing starts. Stop syncing as soon as sharing stops.
+
+### 7.3 Files
+
+- **Pi → PC ("Send to PC" on the Pi):**
+  1. The Pi sends control `{"t":"file_offer","fid":"<32 hex>","name":..,"size":N}`. It repeats the
+     offer every 30 s and after each reconnect until it gets a result, so remove duplicates by
+     `fid`.
+  2. Ask the user: *Save <name> (<size>) from <Pi name>?*
+  3. On yes: send control `{"t":"file_result","fid":..,"status":"accepted"}`, then use
+     `file_pull`.
+  4. Save into Downloads with a unique name.
+  5. Send `{"t":"file_result","fid":..,"status":"done","saved_as":".."}`.
+
+  Other outcomes:
+  - Declined: `"status":"declined"`.
+  - Error: `"status":"failed","detail":".."`.
+  - Pi→PC `{"t":"file_cancel","fid":..}` means another PC took the file: drop the prompt.
+- **PC → Pi:** add a tray item *Send files to <Pi name>…* and, if you can, an Explorer *Send to*
+  entry. For each file, open one `file_push` stream.
+  - The Pi saves to `~/Downloads/PiLink` and shows a notification. It cleans the name and makes it
+    unique.
+  - Sharing doesn't need to be on, but the PC does need a live session.
+- Offers and results are ordinary control messages: their own `"id"`, an ack, and retransmission
+  (5.4). The file's identifier is `fid`, never `id`.
+
+### 7.4 Gestures and touchpad scrolling
+
+- **Two-finger scrolling:** add it to the input packet's wheel totals (6.2) in 1/120-notch units.
+  The old Pi-side settings now live on the PC:
+  - 14 units per mm of finger travel;
+  - natural direction on by default (fingers up = content up = wheel negative).
+- **Gestures:** control `{"t":"gesture","g":"<name>"}`.
+  - Names: `swipe3_up`, `swipe3_down`, `swipe3_left`, `swipe3_right`, `swipe4_up`, `swipe4_down`,
+    `swipe4_left`, `swipe4_right`, `tap3`, `pinch_in`, `pinch_out`, `monitor_pi`, `monitor_other`,
+    `monitor_toggle`. A name is 1–24 characters of `[a-z0-9_]`.
+  - The Pi decides what each name does, from its own settings file. It ignores unknown names, and
+    most gestures while sharing is off. `monitor_*` (switching the LG monitor's input) works at any
+    time.
+- **Win+Alt+M on the laptop** sends `monitor_toggle`, as before.
 
 ## 8. Timers at a glance
 
@@ -356,6 +444,9 @@ Until then, keep using the existing HTTP endpoints for them. Don't build them on
 | Control retransmit | every 500 ms, up to 10 times |
 | Input keepalive while active / Pi releases everything after | 250 ms / 3 s |
 | Mouse packet rate cap | 250 per second |
+| Stream: handshake / idle timeout / max parallel | 10 s / 30 s / 4 |
+| File offer repeat (Pi) | every 30 s and after each reconnect, until a result |
+| Clipboard inline limit / maximum | 700 bytes / 1 MiB of UTF-8 |
 
 ## 9. Testing and hand-back
 
@@ -365,6 +456,7 @@ Until then, keep using the existing HTTP endpoints for them. Don't build them on
   - commit, `T`, `k_confirm`, `dk`, every pairing MAC and the fingerprint;
   - discovery tags;
   - handshake signed bytes, signatures and session keys;
+  - the stream channel's signed bytes, keys and first encrypted frame (`stream`);
   - three encrypted PC→Pi packets: a ping, an input state and a control message.
 
   Reproduce all of them before testing over the network.
@@ -393,6 +485,11 @@ Until then, keep using the existing HTTP endpoints for them. Don't build them on
     reconnects and still handles the Pi's messages;
   - `pilink remove` / `pilink reset` on the Pi: the PC shows *Offline* and **Pair again** works;
   - sharing started from the PC, and started from the Pi (`pilink share`);
+  - clipboard both ways, short (inline) and long (stream), with no echo;
+  - a file from the Pi (`pilink send <file>` or the panel menu): accept, decline, and the Pi going
+    offline mid-transfer;
+  - a file to the Pi, including a name like `..\evil.txt` (it must land as `evil.txt`);
+  - each gesture, and `monitor_toggle` while sharing is off;
   - the Pi's IP changing during a session (renew the Pi's DHCP lease) and the PC's IP changing;
   - Wi-Fi drop and return;
   - fast typing with 10% packet loss (no lost or stuck keys);
@@ -407,8 +504,7 @@ Until then, keep using the existing HTTP endpoints for them. Don't build them on
 ## Appendix A: test vectors (`docs/test-vectors.json`)
 
 Binary values are lowercase hex here. On the wire they are Base64. Keys are in their raw
-32-byte form. Ed25519 signatures are deterministic, so `init_sig` and `resp_sig` must match
-exactly.
+32-byte form. Ed25519 signatures are deterministic, so every `*_sig` must match exactly.
 
 ```json
 {
@@ -462,6 +558,21 @@ exactly.
     "shared": "559ed2171b98fa0c0f417b78b5c5a43e971990d7605860038d940284d3245142",
     "k_pc2pi": "c98b77e290a2fdade91fa94bb42ceaea2b4eb66bf4f365df1c26da224d37b536",
     "k_pi2pc": "de5f475abf2c3c5500ddc8dd72db5d3d72cefc984d71ddccee63a7540200decf"
+  },
+  "stream": {
+    "st_pc_x25519_private": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+    "st_pi_x25519_private": "6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a",
+    "n_pc": "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+    "n_pi": "8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a",
+    "sid": "9a9a9a9a9a9a9a9a",
+    "init_signed_bytes": "50494c494e4b2d5354312d494e495410ba682c8ad13513971e8b56881aab8b1325b850c2871916eae203f0efc3c898b0d08f35b4683381489afb32825e59152d47d19bc9e050d6d5a954984c9d1e2c7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+    "init_sig": "7f2a5fc040a2d2a4f5dc497ae58356cbf12b7a8119875c5be0c08167cf058d6d7fe7e4584a180e3ab2f706c7035149422500edd56dfcf1bbe91d6de7fc03030d",
+    "resp_signed_bytes": "50494c494e4b2d5354312d52455350923fe30601d1e7177e0a233050e78f5d35248d8bd4096405e715f999b012eb341325b850c2871916eae203f0efc3c898a6244664d91d63fce62edf776cbfda72c88b68025f05cb0ca76c460d37fb8d308a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a9a9a9a9a9a9a9a9a",
+    "resp_sig": "abb1493f2405afff9ce4eb61e25587b79826bb012d6dbcc445e23137b10a573dde1c523720397cd991c87e0307786b5d6484b02da08254d64105506a1c0b5a04",
+    "k_pc2pi": "038224085654c88af4738ae9bc040c6a591085629d90a6115ece485d1b91c281",
+    "k_pi2pc": "55745e28b40a5fbed43ca46b6095ad583b4cc9ee9440bb2c7dee97cb5e220281",
+    "frame0_plaintext": "017b226f70223a22636c69705f70756c6c222c22636964223a22783a31227d",
+    "frame0_on_wire": "0000002f61cba812c51cdef011694ce21df749a5e58434a1708abd06e972df8d7395492cc65cb1abd94561fc85e283ed7f0d69"
   },
   "packets": {
     "input_plaintext": "20018000400000000078ffffff10010200000007001e0100000008001e0001002a",

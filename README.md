@@ -1,14 +1,16 @@
 # Pi Remote (Windows)
 
-Use a Windows laptop's keyboard, mouse and touchpad on a Raspberry Pi, with clipboard sync and
-"Send to PC" file transfer. Keyboard and mouse go over **PiLink** (encrypted UDP 4260); the Pi side is
-the PiLink receiver plus the Pi Remote panel service, which live on the Pi (`~/pilink`).
+Use a Windows laptop's keyboard, mouse and touchpad on a Raspberry Pi, with clipboard sync and file
+transfer both ways. Everything goes over **PiLink** (encrypted UDP 4260 for input and control, encrypted TCP
+4260 streams for long copied text and files; `docs/PiLink-Windows-spec.md`). The Pi side is the PiLink
+daemon, which lives on the Pi (`~/pilink`). There is no HTTP port, token or SSH setup.
 
 ## Install
 
 Run `PiRemote-Setup-<version>.exe`. It installs for the current user only (no administrator rights) to
 `%LOCALAPPDATA%\Programs\Pi Remote`, adds Start menu and sign-in shortcuts and an Apps & features entry, then
-starts Pi Remote's pairing window (Pi address + pairing code, then keyboard/mouse pairing with the 4-digit code).
+starts Pi Remote, which opens PiLink pairing by itself on first run: type the 4-digit code the Pi shows, then
+confirm the fingerprint on both screens.
 
 - Silent install: `PiRemote-Setup-<version>.exe /S` (does not start the app)
 - Uninstall: Settings > Apps > Installed apps > Pi Remote, or `Uninstall.exe /uninstall [/S] [/purge]`
@@ -36,11 +38,11 @@ reports it, including Right Shift's extended `E0 36`, plus a sweep of the curren
 
 | Path | What |
 |---|---|
-| `app/` | The tray app: `PiRemote.ps1` (main loop, tray, clipboard, file transfer), `PiSettings.ps1/.xaml` (settings window), `PiPair.xaml` (pairing wizard), `PiPrompt.cs` (glass prompts), `PiTouch.cs` (precision-touchpad scrolling/gestures) |
+| `app/` | The tray app: `PiRemote.ps1` (main loop, tray, clipboard, file prompts), `PiSettings.ps1/.xaml` (settings window and PiLink pairing), `PiPrompt.cs` (glass prompts), `PiTouch.cs` (precision-touchpad scrolling/gestures) |
 | `launcher/` | `Launcher.cs` = `Pi Remote.exe`, starts `PiRemote.ps1` with no console window. `Build-Launcher.ps1` redraws `PiRemote.ico` |
 | `pilink/` | PiLink Windows agent (`PiLink.exe`, C#, BouncyCastle 2.4.0 in `lib/`), its build script and tests |
 | `installer/` | `Setup.cs` (installer and uninstaller in one exe, payload embedded) and its manifest |
-| `docs/` | PiLink Windows spec |
+| `docs/` | PiLink spec (wire protocol, pairing, streams for clipboard and files) |
 
 Installed layout: everything from `app/`, `Pi Remote.exe`, `Uninstall.exe`, `LICENSES.txt` and
 `PiLink\bin\PiLink.exe` + `BouncyCastle.Cryptography.dll` (the path `PiRemote.ps1` expects).

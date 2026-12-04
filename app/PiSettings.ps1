@@ -1,9 +1,9 @@
 # Pi Remote settings window: WPF with Windows 11 acrylic glass (PiSettings.xaml).
-# Dot-sourced by PiRemote.ps1; uses its script-scope state ($cfg, $client, $script:sharing, ...).
+# Dot-sourced by PiRemote.ps1; uses its script-scope state ($cfg, $script:pl, $script:sharing, ...).
 # While the window is open its timer keeps running the tray loop (Step-Main), so polling,
 # file offers, clipboard sync and keyboard/mouse sharing carry on as normal.
 
-$AppVersion = '3.0 with PiLink (4 Dec 2026)'
+$AppVersion = '3.1.0 (4 Dec 2026)'
 $script:settingsWin = $null
 
 function Open-Folder([string]$d) {
@@ -12,27 +12,6 @@ function Open-Folder([string]$d) {
 }
 function Open-ReceivedFolder { Open-Folder (Get-XferSettings).dest }
 
-function Test-PiAddressText([string]$a) {
-    $a -match '^[A-Za-z0-9][A-Za-z0-9.\-]{0,252}$' -or $a -match '^\[?[0-9A-Fa-f:.%]+\]?$'
-}
-function Test-XferValues($v) {
-    if ($v.user -notmatch '^[A-Za-z_][A-Za-z0-9_.-]{0,31}$') { return 'Enter the SSH username you log in to the Pi with (letters, digits, _ . -).' }
-    if ($v.port -lt 1 -or $v.port -gt 65535) { return 'The SSH port must be a number from 1 to 65535 (usually 22).' }
-    if ($v.identity -and -not [IO.File]::Exists($v.identity)) { return "Key file not found: $($v.identity)" }
-    if (-not $v.dest -or -not [IO.Path]::IsPathRooted($v.dest)) { return 'Choose a full folder path for received files.' }
-    $null
-}
-
-function Set-PiAddress([string]$addr) {
-    # Address for HTTP (copied text, files) and the touchpad; PiLink finds the Pi by itself.
-    $old = [string]$cfg.pi
-    if ($addr -eq $old) { return }
-    $cfg.pi = $addr
-    Save-Config
-    $script:base = "http://${addr}:$Port"
-    $script:task = $null; $script:retryAt = [DateTime]::MinValue; $script:lostSince = $null   # poll the new address now
-    if ($script:touch) { Enable-Touch $false; Enable-Touch $true }   # gestures go to the new address
-}
 function Get-PairFailText([string]$reason) {
     switch -regex ($reason) {
         '^bad_code$'   { 'That code was not right. Click Pair again: the Pi shows a new code each time.' }
@@ -96,10 +75,8 @@ function Show-PiSettings([string]$page = 'conn', $ForceDark = $null) {
 
     $n = @{}
     foreach ($name in 'StatusDot', 'StatusText', 'StatusSub', 'NavConn', 'NavGeneral', 'NavFiles', 'NavAbout', 'PageTitle',
-                      'PageConn', 'PageGeneral', 'PageFiles', 'PageAbout', 'PiAddress', 'TestPi', 'TestPiResult', 'PairInfo',
-                      'PairAgain', 'OptStartup', 'OptShowOnOpen', 'OptClipboard', 'OptTouch',
-                      'OptHotkey', 'MonLaptop', 'MonPi', 'SshUser', 'SshPort', 'SshKey', 'BrowseKey', 'SetupKey', 'TestSsh',
-                      'SshResult', 'DestFolder', 'BrowseDest', 'OpenDest', 'AboutVersion', 'DataDir', 'AppDir', 'OpenData',
+                      'PageConn', 'PageGeneral', 'PageFiles', 'PageAbout', 'OptStartup', 'OptShowOnOpen', 'OptClipboard', 'OptTouch',
+                      'OptHotkey', 'MonLaptop', 'MonPi', 'SendFiles', 'DestFolder', 'BrowseDest', 'OpenDest', 'AboutVersion', 'DataDir', 'AppDir', 'OpenData',
                       'OpenApp', 'Scroller', 'SaveNote', 'CloseBtn', 'SaveBtn', 'StopShare', 'QuitSide',
                       'PlDevTitle', 'PlDevInfo', 'PlPair', 'PlRemove', 'PlPairBox', 'PlPairText', 'PlCodeRow', 'PlCode', 'PlCodeOk',
                       'PlFp', 'PlMatch', 'PlCancel', 'PlAlways', 'SideLeft', 'SideRight', 'SideTop', 'SideBottom',
@@ -107,7 +84,9 @@ function Show-PiSettings([string]$page = 'conn', $ForceDark = $null) {
         $n[$name] = $w.FindName($name)
     }
     # pl* = PiLink pairing in this window: flow '' | scan | pair | done | failed
-    $st = @{ ping = $null; ssh = $null; statusKey = ''; plFlow = ''; plScanSeq = -1; plPairSeq = -1; plDevSig = $null; plQuiet = $false }
+    # autoPair: first run, start pairing by itself as soon as PiLink is up (the Pi then shows its code).
+    $st = @{ statusKey = ''; plFlow = ''; plScanSeq = -1; plPairSeq = -1; plDevSig = $null; plQuiet = $false
+             autoPair = [bool]$script:autoPair; autoUntil = [DateTime]::Now.AddSeconds(30) }
     $sides = [ordered]@{ left = 'SideLeft'; right = 'SideRight'; top = 'SideTop'; bottom = 'SideBottom' }
     $speeds = [ordered]@{ '0.75' = 'Speed075'; '1' = 'Speed100'; '1.5' = 'Speed150'; '2' = 'Speed200' }
 
@@ -123,9 +102,6 @@ function Show-PiSettings([string]$page = 'conn', $ForceDark = $null) {
 
     # ---- values ---------------------------------------------------------------------------
     $x = Get-XferSettings
-    $n.PiAddress.Text = [string]$cfg.pi
-    $n.PairInfo.Text = 'This laptop is paired. Pair again if you made a new pairing code on the Pi.'
-    $n.PairInfo.Text = 'Pairing code for copied text and files. Keyboard and mouse pair separately below.'
     $plS = $script:pl.settings
     $edge = if ($plS -and $sides.Contains([string]$plS.edge)) { [string]$plS.edge } else { 'right' }
     $n[$sides[$edge]].IsChecked = $true
@@ -137,17 +113,13 @@ function Show-PiSettings([string]$page = 'conn', $ForceDark = $null) {
     $n.OptClipboard.IsChecked = Get-Opt 'clipboard'
     $n.OptTouch.IsChecked = Get-Opt 'touch'
     $n.OptHotkey.IsChecked = Get-Opt 'hotkey'
-    $n.SshUser.Text = $x.user; $n.SshPort.Text = [string]$x.port; $n.SshKey.Text = $x.identity; $n.DestFolder.Text = $x.dest
+    $n.DestFolder.Text = $x.dest
     $n.AboutVersion.Text = "Version $AppVersion"
     $n.DataDir.Text = $Dir; $n.AppDir.Text = $PSScriptRoot
 
     $say = { param($tb, [string]$text, [string]$tone)     # tone: Good / Bad / Warn / Sub
         $tb.Text = $text; $tb.Visibility = 'Visible'
         $tb.Foreground = $R[$(if ($tone) { $tone } else { 'Sub' })] }
-    $readXfer = {
-        $p = 0; [void][int]::TryParse($n.SshPort.Text.Trim(), [ref]$p)
-        [pscustomobject]@{ user = $n.SshUser.Text.Trim(); port = $p
-                           identity = $n.SshKey.Text.Trim().Trim('"'); dest = $n.DestFolder.Text.Trim().Trim('"') } }
 
     # ---- navigation -----------------------------------------------------------------------
     $pages = @{ conn = @('PageConn', 'Connection', 'NavConn'); general = @('PageGeneral', 'General', 'NavGeneral')
@@ -165,23 +137,7 @@ function Show-PiSettings([string]$page = 'conn', $ForceDark = $null) {
     & $showPage $page
 
     # ---- connection page ------------------------------------------------------------------
-    $n.TestPi.add_Click({
-        $addr = $n.PiAddress.Text.Trim()
-        if (-not (Test-PiAddressText $addr)) { & $say $n.TestPiResult 'Enter an IP address (like 192.168.3.72) or a host name.' 'Bad'; return }
-        if ($st.ping) { return }
-        & $say $n.TestPiResult "Checking $addr ..." 'Sub'
-        $h = [System.Net.Http.HttpClient]::new(); $h.Timeout = [TimeSpan]::FromSeconds(6)
-        $h.DefaultRequestHeaders.Add('X-Token', [string]$cfg.token)
-        $st.ping = @{ task = $h.GetAsync("http://${addr}:$Port/ping"); client = $h; addr = $addr }
-    })
-    $n.PairAgain.add_Click({
-        # Pairing window over this one. Cancel changes nothing; after pairing, Pi Remote restarts
-        # with the new pairing code.
-        $r = Show-PairWizard
-        if ($r -eq $true) { $script:restartAfter = $true; $script:running = $false; $w.Close() }
-        elseif ($null -eq $r) { Start-Hidden '-Setup'; $script:running = $false; $w.Close() }   # old prompts
-    })
-    # ---- keyboard and mouse (PiLink) -------------------------------------------------------
+    # ---- PiLink: pairing and the paired Pi (keyboard, mouse, copied text, files) --------------
     $plShow = { param([string]$text, [string]$tone, [bool]$code, [string]$fp, [bool]$match, [string]$cancelText)
         $n.PlPairBox.Visibility = 'Visible'
         $n.PlPairText.Text = $text; $n.PlPairText.Foreground = $R[$(if ($tone) { $tone } else { 'Sub' })]
@@ -189,12 +145,13 @@ function Show-PiSettings([string]$page = 'conn', $ForceDark = $null) {
         $n.PlFp.Text = $fp; $n.PlFp.Visibility = $(if ($fp) { 'Visible' } else { 'Collapsed' })
         $n.PlMatch.Visibility = $(if ($match) { 'Visible' } else { 'Collapsed' })
         $n.PlCancel.Content = $(if ($cancelText) { $cancelText } else { 'Cancel' }) }
-    $n.PlPair.add_Click({
+    $plStart = {
         if (-not $script:pl.agent) { & $plShow 'PiLink is not running yet. Try again in a few seconds.' 'Warn' $false '' $false 'Close'; return }
         $st.plFlow = 'scan'; $st.plScanSeq = $script:pl.scanSeq; $st.plPairSeq = $script:pl.pairSeq
         & $plShow 'Looking for the Pi on this network ...' 'Sub' $false '' $false ''
         Send-PiLink @{ cmd = 'discover' }
-    })
+    }
+    $n.PlPair.add_Click({ & $plStart })
     $plSendCode = {
         $c = $n.PlCode.Text.Trim()
         if ($c -notmatch '^\d{4}$') { & $plShow 'Type the 4 digits shown on the Pi.' 'Bad' $true '' $false ''; return }
@@ -224,31 +181,12 @@ function Show-PiSettings([string]$page = 'conn', $ForceDark = $null) {
     $n.MonPi.add_Click({ Send-Monitor 'pi' })
 
     # ---- file transfer page ---------------------------------------------------------------
-    $n.BrowseKey.add_Click({
-        $d = New-Object Microsoft.Win32.OpenFileDialog -Property @{ Title = 'SSH private key'; Filter = 'All files|*.*'; InitialDirectory = (Join-Path $env:USERPROFILE '.ssh') }
-        if ($d.ShowDialog($w)) { $n.SshKey.Text = $d.FileName }
-    })
+    $n.SendFiles.add_Click({ Send-FilesToPi })
     $n.BrowseDest.add_Click({
         $d = New-Object System.Windows.Forms.FolderBrowserDialog -Property @{ Description = 'Save files received from the Pi in:'; SelectedPath = $n.DestFolder.Text }
         if ($d.ShowDialog() -eq 'OK') { $n.DestFolder.Text = $d.SelectedPath }
     })
     $n.OpenDest.add_Click({ $d = $n.DestFolder.Text.Trim(); if ([IO.Path]::IsPathRooted($d)) { Open-Folder $d } })
-    $n.SetupKey.add_Click({
-        $v = & $readXfer; $e = Test-XferValues $v
-        if ($e) { & $say $n.SshResult $e 'Bad'; return }
-        Start-XferKeySetup $v
-        & $say $n.SshResult 'Follow the steps in the window that opened, then click Test.' 'Sub'
-    })
-    $n.TestSsh.add_Click({
-        if ($st.ssh) { return }
-        $v = & $readXfer; $e = Test-XferValues $v
-        if ($e) { & $say $n.SshResult $e 'Bad'; return }
-        $addr = $n.PiAddress.Text.Trim(); if ($addr -match ':') { $addr = "[$addr]" }
-        try {
-            $st.ssh = @{ run = (Start-Native $SshExe ((Get-SshArgs $v '-p') + @('--', "$($v.user)@$addr", 'true'))); v = $v; at = [DateTime]::Now }
-            & $say $n.SshResult "Logging in as $($v.user) ..." 'Sub'
-        } catch { & $say $n.SshResult "Can't run ssh: $($_.Exception.Message)" 'Bad' }
-    })
 
     # ---- about page -----------------------------------------------------------------------
     $n.OpenData.add_Click({ Open-Folder $Dir })
@@ -259,19 +197,16 @@ function Show-PiSettings([string]$page = 'conn', $ForceDark = $null) {
     # ---- save / close ---------------------------------------------------------------------
     $n.CloseBtn.add_Click({ $w.Close() })
     $n.SaveBtn.add_Click({
-        $addr = $n.PiAddress.Text.Trim()
-        if (-not (Test-PiAddressText $addr)) { $n.NavConn.IsChecked = $true; & $say $n.SaveNote 'Check the Pi address.' 'Bad'; return }
-        $v = & $readXfer; $e = Test-XferValues $v
-        if ($e) { $n.NavFiles.IsChecked = $true; & $say $n.SaveNote $e 'Bad'; return }
+        $dest = $n.DestFolder.Text.Trim().Trim('"')
+        if (-not $dest -or -not [IO.Path]::IsPathRooted($dest)) { $n.NavFiles.IsChecked = $true; & $say $n.SaveNote 'Choose a full folder path for received files.' 'Bad'; return }
         try {
-            Set-PiAddress $addr
             $edgeNow = ($sides.Keys | Where-Object { $n[$sides[$_]].IsChecked }) | Select-Object -First 1
             $speedNow = ($speeds.Keys | Where-Object { $n[$speeds[$_]].IsChecked }) | Select-Object -First 1
             if ($edgeNow -and $speedNow) {
                 Send-PiLink @{ cmd = 'settings'; edge = $edgeNow; speed = [double]$speedNow }
                 if (-not $script:pl.agent) { & $say $n.SaveNote 'PiLink is not running: the screen side and speed were not saved.' 'Warn'; return }
             }
-            Save-XferSettings $v
+            Save-XferSettings @{ dest = $dest }
             $o = @{ showOnOpen = [bool]$n.OptShowOnOpen.IsChecked; clipboard = [bool]$n.OptClipboard.IsChecked
                     touch = [bool]$n.OptTouch.IsChecked; hotkey = [bool]$n.OptHotkey.IsChecked }
             Set-Opts $o
@@ -321,6 +256,12 @@ function Show-PiSettings([string]$page = 'conn', $ForceDark = $null) {
                 $n.PlAlways.IsEnabled = $false
             }
         }
+        # First run: open pairing by itself (once PiLink is running) so the Pi shows its 4-digit code
+        if ($st.autoPair -and -not $st.plFlow) {
+            if (Get-PiLinkPi) { $st.autoPair = $false }
+            elseif ($script:pl.agent) { $st.autoPair = $false; $n.NavConn.IsChecked = $true; & $plStart }
+            elseif ([DateTime]::Now -gt $st.autoUntil) { $st.autoPair = $false }
+        }
         # Keyboard and mouse: pairing steps (events from PiLink)
         $pl = $script:pl
         if ($st.plFlow -eq 'scan' -and ($pl.scanSeq -ne $st.plScanSeq)) {
@@ -352,8 +293,6 @@ function Show-PiSettings([string]$page = 'conn', $ForceDark = $null) {
                 'failed'      { $st.plFlow = 'failed'; & $plShow (Get-PairFailText ([string]$pe.reason)) 'Bad' $false '' $false 'Close' }
             }
         }
-        $nx = $script:xfers.Count
-        if ($nx) { $t2 += $(if ($nx -eq 1) { '  -  1 file transfer' } else { "  -  $nx file transfers" }) }
         $sig = "$key|$t2"
         if ($sig -ne $st.statusKey) {
             $st.statusKey = $sig
@@ -361,151 +300,12 @@ function Show-PiSettings([string]$page = 'conn', $ForceDark = $null) {
             $n.StopShare.IsEnabled = [bool]$script:sharing
         }
 
-        # Pi address test result
-        if ($st.ping -and $st.ping.task.IsCompleted) {
-            $p = $st.ping; $st.ping = $null; $t = $p.task
-            if ($t.IsFaulted -or $t.IsCanceled) {
-                & $say $n.TestPiResult "Can't reach $($p.addr) on port $Port. Check the address and that both are on the same network." 'Bad'
-            } elseif ([int]$t.Result.StatusCode -eq 403) {
-                & $say $n.TestPiResult "Reached the Pi at $($p.addr), but it rejected this laptop's pairing code. Use Pair again." 'Warn'
-            } elseif ($t.Result.IsSuccessStatusCode) {
-                $caps = ''
-                try { $j = [Text.Encoding]::UTF8.GetString($t.Result.Content.ReadAsByteArrayAsync().Result) | ConvertFrom-Json
-                      if (@($j.capabilities) -contains 'file-transfer-v1') { $caps = ', file transfer supported' } } catch {}
-                & $say $n.TestPiResult ("$([char]0x2713) Pi Remote answered at $($p.addr)$caps.") 'Good'
-            } else {
-                & $say $n.TestPiResult "The Pi answered HTTP $([int]$t.Result.StatusCode)." 'Warn'
-            }
-            $p.client.Dispose()
-        }
-        # SSH test result
-        if ($st.ssh) {
-            $r = $st.ssh.run
-            if ($r.Proc.HasExited -and $r.Err.IsCompleted) {
-                if ($r.Proc.ExitCode -eq 0) { & $say $n.SshResult ("$([char]0x2713) SSH login as $($st.ssh.v.user) works. Files can be received.") 'Good' }
-                else { & $say $n.SshResult (Get-SshProblem $r.Err.Result $st.ssh.v) 'Bad' }
-                $st.ssh = $null
-            } elseif (([DateTime]::Now - $st.ssh.at).TotalSeconds -gt 25) {
-                try { $r.Proc.Kill() } catch {}
-                & $say $n.SshResult "No answer from the Pi's SSH server." 'Bad'
-                $st.ssh = $null
-            }
-        }
     })
     $timer.Start()
     try { [void]$w.ShowDialog() }
     finally {
         $timer.Stop()
-        if ($st.ping) { try { $st.ping.client.Dispose() } catch {} }
         $script:settingsWin = $null
     }
     return $true
-}
-
-# ---- pairing window (PiPair.xaml) ---------------------------------------------------------------
-function Show-PairWizard {
-    # $true = paired and saved, $false = cancelled, $null = window unavailable (use old prompts).
-    try {
-        Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
-        if (-not ('PiDwm' -as [type])) {
-            try { Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PiPrompt.cs'))) -ReferencedAssemblies System.Windows.Forms, System.Drawing } catch {}
-        }
-        $styles = [regex]::Match([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PiSettings.xaml')), '(?s)<Window\.Resources>(.*)</Window\.Resources>').Groups[1].Value
-        $pw = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PiPair.xaml')).Replace('<!--STYLES-->', $styles))
-    } catch { try { Write-TouchLog "pairing window: $($_.Exception.Message)" } catch {}; return $null }
-    $dark = if ('PiDwm' -as [type]) { [PiDwm]::IsDark() } else { $false }
-    Set-SettingsTheme $pw $dark
-    $pR = $pw.Resources
-    try {
-        $iconFile = Join-Path $PSScriptRoot 'PiRemote.ico'
-        if (Test-Path $iconFile) {
-            $ico = New-Object System.Drawing.Icon $iconFile, 32, 32
-            $pw.Icon = [System.Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon($ico.Handle, [System.Windows.Int32Rect]::Empty, [System.Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions())
-        }
-    } catch {}
-    $pw.add_SourceInitialized({
-        $h = (New-Object System.Windows.Interop.WindowInteropHelper $pw).Handle
-        $glassOn = $false
-        if ('PiDwm' -as [type]) { $glassOn = [PiDwm]::Apply($h, $dark) }
-        if ($glassOn) { [System.Windows.Interop.HwndSource]::FromHwnd($h).CompositionTarget.BackgroundColor = [System.Windows.Media.Colors]::Transparent }
-        else { $pw.Background = $pR['WinSolid'] }
-    })
-    $pw.add_ContentRendered({ $pw.Topmost = $true; $pw.Topmost = $false; [void]$pw.Activate(); [void]$pn.Addr.Focus() })
-
-    $pn = @{}
-    foreach ($name in 'Chip1', 'Chip2', 'Chip3', 'Step1', 'Step2', 'Step3', 'Addr', 'Code', 'SideLeft', 'SideRight',
-                      'SideTop', 'SideBottom', 'DoneTitle', 'Msg', 'BackBtn', 'CancelBtn', 'NextBtn') { $pn[$name] = $pw.FindName($name) }
-    $old = if (Test-Path $Conf) { try { Get-Content $Conf -Raw | ConvertFrom-Json } catch { $null } } else { $null }
-    $pst = @{ step = 1; ping = $null; result = $false }
-    $pn.Addr.Text = $(if ($old) { [string]$old.pi } else { '' })
-    $sides = @{ left = 'SideLeft'; right = 'SideRight'; top = 'SideTop'; bottom = 'SideBottom' }
-    $side = 'right'
-    try { if ($script:pl -and $script:pl.settings -and $script:pl.settings.edge) { $side = [string]$script:pl.settings.edge } } catch {}
-    if (-not $sides.ContainsKey($side)) { $side = 'right' }
-    $pn[$sides[$side]].IsChecked = $true
-
-    $psay = { param([string]$text, [string]$tone)
-        $pn.Msg.Text = $text; $pn.Msg.Foreground = $pR[$(if ($tone) { $tone } else { 'Sub' })]
-        $pn.Msg.Visibility = $(if ($text) { 'Visible' } else { 'Collapsed' }) }
-    $pshow = { param([int]$s)
-        $pst.step = $s
-        foreach ($i in 1..3) {
-            $pn["Step$i"].Visibility = $(if ($i -eq $s) { 'Visible' } else { 'Collapsed' })
-            $chip = $pn["Chip$i"]
-            if ($i -eq $s) { $chip.Background = $pR['AccentGrad']; $chip.BorderBrush = $pR['AccentRim']; $chip.Child.Foreground = [System.Windows.Media.Brushes]::White }
-            else { $chip.Background = $pR[$(if ($i -lt $s) { 'NavSel' } else { 'BtnBg' })]; $chip.BorderBrush = $pR['Rim']; $chip.Child.Foreground = $pR[$(if ($i -lt $s) { 'Fg' } else { 'Sub' })] }
-        }
-        $pn.BackBtn.Visibility = $(if ($s -eq 2) { 'Visible' } else { 'Hidden' })
-        $pn.CancelBtn.Visibility = $(if ($s -eq 3) { 'Collapsed' } else { 'Visible' })
-        $pn.NextBtn.Content = @('', 'Connect', 'Save', 'Finish')[$s]
-        $pn.NextBtn.IsEnabled = $true
-    }
-    & $pshow 1
-
-    $pn.CancelBtn.add_Click({ $pw.Close() })
-    $pn.BackBtn.add_Click({ & $psay ''; & $pshow 1 })
-    $pn.NextBtn.add_Click({
-        if ($pst.step -eq 1) {
-            $addr = $pn.Addr.Text.Trim(); $code = $pn.Code.Text.Trim().ToUpper()
-            if (-not (Test-PiAddressText $addr)) { & $psay 'Enter the Pi address shown on the Pi (like 192.168.3.72).' 'Bad'; return }
-            if ($code -notmatch '^[A-Z0-9]{4}(-?[A-Z0-9]{4}){1,5}$') { & $psay 'Enter the pairing code exactly as the Pi shows it.' 'Bad'; return }
-            $h = [System.Net.Http.HttpClient]::new(); $h.Timeout = [TimeSpan]::FromSeconds(8)
-            $h.DefaultRequestHeaders.Add('X-Token', $code)
-            $pst.ping = @{ task = $h.GetAsync("http://${addr}:$Port/ping"); client = $h; addr = $addr; code = $code }
-            $pn.NextBtn.IsEnabled = $false
-            & $psay "Connecting to $addr ..." 'Sub'
-        } elseif ($pst.step -eq 2) {
-            $sideNow = ($sides.Keys | Where-Object { $pn[$sides[$_]].IsChecked }) | Select-Object -First 1
-            try {
-                # The side goes to PiLink now if it runs, otherwise when it starts (config 'edge').
-                $new = [ordered]@{ pi = $pst.addr; token = $pst.code }
-                if ($script:pl -and $script:pl.agent) { Send-PiLink @{ cmd = 'settings'; edge = $sideNow } }
-                else { $new['edge'] = $sideNow }
-                foreach ($k in 'transfer', 'options') { if ($old -and $old.$k) { $new[$k] = $old.$k } }
-                $new | ConvertTo-Json -Depth 6 | Set-Content -Path $Conf -Encoding UTF8
-                Install-Startup
-            } catch { & $psay "Pairing failed: $($_.Exception.Message)" 'Bad'; return }
-            $pn.DoneTitle.Text = "Paired with the Pi at $($pst.addr)"
-            $pst.result = $true
-            & $psay ''
-            & $pshow 3
-        } else {
-            $pw.Close()
-        }
-    })
-    $ptimer = New-Object System.Windows.Threading.DispatcherTimer
-    $ptimer.Interval = [TimeSpan]::FromMilliseconds(120)
-    $ptimer.add_Tick({
-        if (-not $pst.ping -or -not $pst.ping.task.IsCompleted) { return }
-        $p = $pst.ping; $pst.ping = $null; $t = $p.task
-        $pn.NextBtn.IsEnabled = $true
-        if ($t.IsFaulted -or $t.IsCanceled) { & $psay "Can't reach $($p.addr). Check the address and that the laptop and the Pi are on the same network." 'Bad' }
-        elseif ([int]$t.Result.StatusCode -eq 403) { & $psay "That pairing code isn't right. Check it on the Pi (right-click the mouse icon > Show pairing code)." 'Bad' }
-        elseif (-not $t.Result.IsSuccessStatusCode) { & $psay "The Pi answered HTTP $([int]$t.Result.StatusCode)." 'Bad' }
-        else { $pst.addr = $p.addr; $pst.code = $p.code; & $pshow 2 }
-        $p.client.Dispose()
-    })
-    $ptimer.Start()
-    try { [void]$pw.ShowDialog() } finally { $ptimer.Stop() }
-    return $pst.result
 }

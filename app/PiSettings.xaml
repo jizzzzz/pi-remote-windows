@@ -195,7 +195,7 @@
         </Setter.Value>
       </Setter>
     </Style>
-    <!-- segmented choice (which side the Pi's screen is on, pointer speed); shared with PiPair.xaml -->
+    <!-- segmented choice (which side the Pi's screen is on, pointer speed) -->
     <Style x:Key="Seg" TargetType="RadioButton">
       <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -293,31 +293,6 @@
         <Grid Margin="0,0,0,6">
           <!-- Connection -->
           <StackPanel x:Name="PageConn">
-            <TextBlock Text="RASPBERRY PI" Style="{StaticResource CardHeader}"/>
-            <Border Style="{StaticResource Card}">
-              <StackPanel>
-                <StackPanel Margin="0,6">
-                  <TextBlock Text="Pi address" Style="{StaticResource RowTitle}"/>
-                  <TextBlock Text="IP address or host name of the Pi. Used for copied text, files and the touchpad; keyboard and mouse find the Pi by themselves." Style="{StaticResource Sub}"/>
-                  <Grid Margin="0,12,0,2">
-                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBox x:Name="PiAddress"/>
-                    <Button x:Name="TestPi" Grid.Column="1" Content="Test" Style="{StaticResource Btn}" Margin="8,0,0,0" MinWidth="96"/>
-                  </Grid>
-                </StackPanel>
-                <TextBlock x:Name="TestPiResult" Style="{StaticResource Sub}" Margin="0,4,0,4" Visibility="Collapsed"/>
-                <Border Style="{StaticResource Divider}"/>
-                <Grid Margin="0,6">
-                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                    <TextBlock Text="Pairing" Style="{StaticResource RowTitle}"/>
-                    <TextBlock x:Name="PairInfo" Style="{StaticResource Sub}"/>
-                  </StackPanel>
-                  <Button x:Name="PairAgain" Grid.Column="1" Content="Pair again..." Style="{StaticResource Btn}" VerticalAlignment="Center"/>
-                </Grid>
-              </StackPanel>
-            </Border>
-
             <TextBlock Text="KEYBOARD AND MOUSE" Style="{StaticResource CardHeader}"/>
             <Border Style="{StaticResource Card}">
               <StackPanel>
@@ -460,41 +435,16 @@
 
           <!-- File transfer -->
           <StackPanel x:Name="PageFiles" Visibility="Collapsed">
-            <TextBlock Text="SSH LOGIN TO THE PI" Style="{StaticResource CardHeader}"/>
+            <TextBlock Text="SEND TO THE PI" Style="{StaticResource CardHeader}"/>
             <Border Style="{StaticResource Card}">
-              <StackPanel>
-                <StackPanel Margin="0,6">
-                  <TextBlock Text="Username and port" Style="{StaticResource RowTitle}"/>
-                  <TextBlock Text="The Pi account files are copied from, and its SSH port (usually 22)." Style="{StaticResource Sub}"/>
-                  <Grid Margin="0,12,0,2">
-                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBox x:Name="SshUser"/>
-                    <TextBox x:Name="SshPort" Grid.Column="1" Width="96" Margin="8,0,0,0" HorizontalContentAlignment="Center"/>
-                  </Grid>
+              <Grid Margin="0,6">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                  <TextBlock Text="Send files" Style="{StaticResource RowTitle}"/>
+                  <TextBlock Text="Files go over PiLink, encrypted. The Pi saves them in Downloads/PiLink." Style="{StaticResource Sub}"/>
                 </StackPanel>
-                <Border Style="{StaticResource Divider}"/>
-                <StackPanel Margin="0,6">
-                  <TextBlock Text="Key file (optional)" Style="{StaticResource RowTitle}"/>
-                  <TextBlock Text="Leave empty to use your default SSH key." Style="{StaticResource Sub}"/>
-                  <Grid Margin="0,12,0,2">
-                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBox x:Name="SshKey"/>
-                    <Button x:Name="BrowseKey" Grid.Column="1" Content="Browse..." Style="{StaticResource Btn}" Margin="8,0,0,0" MinWidth="96"/>
-                  </Grid>
-                </StackPanel>
-                <Border Style="{StaticResource Divider}"/>
-                <Grid Margin="0,6">
-                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
-                    <TextBlock Text="Check the login" Style="{StaticResource RowTitle}"/>
-                    <TextBlock x:Name="SshResult" Text="Host key always checked. No password stored." Style="{StaticResource Sub}"/>
-                  </StackPanel>
-                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="SetupKey" Content="Set up SSH key..." Style="{StaticResource Btn}"/>
-                    <Button x:Name="TestSsh" Content="Test" Style="{StaticResource Btn}" Margin="8,0,0,0"/>
-                  </StackPanel>
-                </Grid>
-              </StackPanel>
+                <Button x:Name="SendFiles" Grid.Column="1" Content="Choose files..." Style="{StaticResource Btn}" VerticalAlignment="Center"/>
+              </Grid>
             </Border>
 
             <TextBlock Text="RECEIVED FILES" Style="{StaticResource CardHeader}"/>

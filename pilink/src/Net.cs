@@ -10,10 +10,10 @@ using System.Threading;
 
 namespace PiLink
 {
-    public sealed class Engine
+    public sealed partial class Engine
     {
         public const int PORT = 4260;
-        public const string APP = "PiRemote PiLink 0.1";
+        public const string APP = "PiRemote PiLink 0.2";
 
         readonly Store store;
         readonly Action<Dictionary<string, object>> emit;
@@ -590,6 +590,9 @@ namespace PiLink
                     break;
                 case "hello":
                     break;
+                case "clip": OnClip(c, o); break;               // Extras.cs
+                case "file_offer": OnFileOffer(c, o); break;
+                case "file_cancel": OnFileCancel(c, o); break;
             }
         }
 

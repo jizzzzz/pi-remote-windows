@@ -2,11 +2,12 @@
 # Shares this laptop's keyboard and mouse with the Raspberry Pi through PiLink (PiLink\bin\PiLink.exe,
 # an encrypted UDP link that finds the Pi by its key, not its IP). The Pi's share button asks, you
 # click Allow (or start it from the tray), and the pointer moves onto the Pi past the screen edge.
-# Runs in the system tray. While sharing, copied text is shared both ways (HTTP /wait + /clip), and
-# the Pi can send files to this laptop (HTTP + scp); both still use the Pi address and pairing code.
+# Runs in the system tray. Everything goes over PiLink (no IP address, no pairing token): while sharing,
+# copied text is shared both ways; files go both ways (the Pi's "Send to PC", the tray's "Send files to
+# the Pi"); touchpad scrolling and gestures, and Win+Alt+M (LG monitor input), are sent to the Pi.
 #   PiRemote.ps1             run and show the settings window (Start menu shortcut)
 #   PiRemote.ps1 -Autostart  run quietly in the tray (sign-in shortcut)
-#   PiRemote.ps1 -Setup      pair with the Pi (also started by PiRemote-Setup.exe on first install)
+#   PiRemote.ps1 -Setup      first run: open Settings and pair with the Pi (started by PiRemote-Setup.exe)
 # Opening it while it already runs just brings up the settings window of the running copy.
 param([switch]$Setup, [switch]$Autostart, [switch]$Restart)
 
@@ -24,7 +25,6 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBas
 
 $Dir  = Join-Path $env:APPDATA 'PiRemote'
 $Conf = Join-Path $Dir 'config.json'
-$Port = 4250
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 
 function Show-Msg($text, $icon = 'Information', $buttons = 'OK') {
@@ -46,22 +46,6 @@ function Show-Msg($text, $icon = 'Information', $buttons = 'OK') {
     $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }
     try { return [System.Windows.Forms.MessageBox]::Show($owner, $text, 'Pi Remote', $buttons, $icon) }
     finally { $owner.Dispose() }
-}
-
-function Ask($prompt, $default = '') {
-    [Microsoft.VisualBasic.Interaction]::InputBox($prompt, 'Pi Remote setup', $default)
-}
-
-function New-Client($token) {
-    $h = [System.Net.Http.HttpClient]::new()
-    $h.Timeout = [TimeSpan]::FromSeconds(40)
-    $h.DefaultRequestHeaders.Add('X-Token', $token)
-    return $h
-}
-
-function Post-Json($client, $url, $obj) {
-    $content = [System.Net.Http.StringContent]::new(($obj | ConvertTo-Json -Compress), [Text.Encoding]::UTF8, 'application/json')
-    return $client.PostAsync($url, $content).GetAwaiter().GetResult()
 }
 
 function Get-StartupLnk { Join-Path ([Environment]::GetFolderPath('Startup')) 'Pi Remote.lnk' }
@@ -121,39 +105,25 @@ function Start-Hidden([string]$extra = '') {
     }
 }
 
-function Run-Setup {
-    # The glass pairing window (PiPair.xaml); the plain prompts below only if it cannot load.
-    $r = Show-PairWizard
-    if ($null -ne $r) { return [bool]$r }
-    $old = if (Test-Path $Conf) { Get-Content $Conf -Raw | ConvertFrom-Json } else { $null }
-    $pi = Ask "Raspberry Pi address (shown on the Pi: right-click the mouse icon next to the clock > Show pairing code)" ($(if ($old) { $old.pi } else { '' }))
-    if (-not $pi) { return $false }
-    $code = (Ask 'Pairing code from the Pi (like ABCD-EFGH-JKLM-NPQR)').Trim().ToUpper()
-    if (-not $code) { return $false }
-    $client = New-Client $code
-    try {
-        $r = $client.GetAsync("http://${pi}:$Port/ping").GetAwaiter().GetResult()
-    } catch {
-        Show-Msg "Can't reach the Pi at $pi.`nCheck the address and that both are on the same network." 'Error' | Out-Null
-        return $false
-    }
-    if ([int]$r.StatusCode -eq 403) { Show-Msg 'That pairing code is not right. Check it on the Pi and try again.' 'Error' | Out-Null; return $false }
-    $new = @{ pi = $pi; token = $code }
-    foreach ($k in 'transfer', 'options') { if ($old -and $old.$k) { $new[$k] = $old.$k } }   # keep earlier settings
+function Initialize-Config {
+    # First run (or a config from an older version): PiLink finds the Pi by its key, so there is no
+    # address or token to ask for. Keep the user's options and download folder.
+    $old = $null
+    if (Test-Path $Conf) { try { $old = Get-Content $Conf -Raw | ConvertFrom-Json } catch {} }
+    $new = [ordered]@{ version = 3 }
+    if ($old -and $old.options) { $new['options'] = $old.options }
+    if ($old -and $old.transfer -and $old.transfer.dest) { $new['transfer'] = [pscustomobject]@{ dest = [string]$old.transfer.dest } }
     $new | ConvertTo-Json -Depth 4 | Set-Content -Path $Conf -Encoding UTF8
-    Install-Startup
-    Show-Msg ("Connected to the Pi at $pi.`n`nPi Remote now runs in the tray and starts when you sign in. " +
-              "Next, pair keyboard and mouse in Settings > Connection.") | Out-Null
-    return $true
 }
 
-. (Join-Path $PSScriptRoot 'PiSettings.ps1')       # settings + pairing windows (functions only)
+. (Join-Path $PSScriptRoot 'PiSettings.ps1')       # settings window (functions only)
 
 # ---- setup / single instance ------------------------------------------------------------
-if ($Setup -or -not (Test-Path $Conf)) {
-    if (-not (Run-Setup)) { exit 1 }
-    if ($Setup) { Start-Hidden; exit 0 }      # run the tray without the setup console window
-}
+# First run: Settings opens on Connection and starts pairing; the Pi shows a 4-digit code.
+$script:firstRun = $false
+$cfg0 = $null
+if (Test-Path $Conf) { try { $cfg0 = Get-Content $Conf -Raw | ConvertFrom-Json } catch {} }
+if (-not $cfg0 -or -not $cfg0.version -or [int]$cfg0.version -lt 3) { Initialize-Config; $script:firstRun = $true }
 $mutex = New-Object System.Threading.Mutex($false, 'Local\PiRemoteCompanion')
 $owned = $false
 try { $owned = $mutex.WaitOne($(if ($Restart) { 20000 } else { 0 })) }
@@ -167,9 +137,7 @@ if (-not $owned) {
 }
 $script:showEvt = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, 'Local\PiRemoteShowSettings')
 
-$cfg    = Get-Content $Conf -Raw | ConvertFrom-Json
-$base   = "http://$($cfg.pi):$Port"
-$client = New-Client $cfg.token
+$cfg = Get-Content $Conf -Raw | ConvertFrom-Json
 
 # ---- options (config.json "options"; changed in the settings window) ---------------------------
 $OptDefaults = @{ showOnOpen = $true; clipboard = $true; touch = $true; hotkey = $true }
@@ -186,10 +154,14 @@ function Set-Opts([hashtable]$values) {
     Save-Config
 }
 Update-Shortcuts
-$script:openSettings = (-not $Autostart) -and (Get-Opt 'showOnOpen')
+if ($script:firstRun -and -not (Get-StartAtSignIn)) { Install-Startup }
+# -Setup / first run: Settings opens and pairing starts by itself if nothing is paired yet.
+$script:autoPair = $Setup -or $script:firstRun
+$script:openSettings = $script:autoPair -or ((-not $Autostart) -and (Get-Opt 'showOnOpen'))
 
-# ---- touchpad gestures (PiTouch.cs): 2-finger scroll, swipes, tap, pinch -> Pi (UDP 4251) -----
+# ---- touchpad gestures (PiTouch.cs): 2-finger scroll, swipes, tap, pinch -> PiLink ----------------
 # Sent only while the pointer is on the Pi; Windows' own touchpad gestures pause meanwhile.
+# The bridge calls PiLinkAgent.Send directly from its own thread (Set-TouchSink, after each start).
 $TouchLog = Join-Path $Dir 'touch.log'
 $script:touch = $null
 function Write-TouchLog($line) {
@@ -204,7 +176,8 @@ function Enable-Touch([bool]$on) {
             if (-not ('PiTouchBridge' -as [type])) {
                 Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PiTouch.cs'))) -ReferencedAssemblies System.Windows.Forms
             }
-            $script:touch = [PiTouchBridge]::new($cfg.pi, 4251, $cfg.token, (Join-Path $Dir 'touchpad-restore.txt'))
+            $script:touch = [PiTouchBridge]::new((Join-Path $Dir 'touchpad-restore.txt'))
+            Set-TouchSink
             $script:touch.Start()
         } catch { Write-TouchLog "touchpad gestures off: $($_.Exception.Message)"; $script:touch = $null }
     } elseif (-not $on -and $script:touch) {
@@ -212,18 +185,21 @@ function Enable-Touch([bool]$on) {
         $script:touch = $null
     }
 }
-Enable-Touch (Get-Opt 'touch')
+function Set-TouchSink {
+    # A plain .NET delegate to the current PiLinkAgent.Send (never a script block: it runs on the touch thread).
+    if (-not $script:touch) { return }
+    $a = $null; try { $a = $script:pl.agent } catch {}
+    $script:touch.Sink = $(if ($a) { [Delegate]::CreateDelegate([Action[string]], $a, 'Send') } else { $null })
+}
 function Set-OnPi([bool]$on) {
     if ($script:touch -and $script:touch.OnPi -ne $on) { $script:touch.OnPi = $on; Write-TouchLog "pointer on Pi: $on" }
 }
 # ---- LG monitor input: Win+Alt+M toggles laptop <-> Pi; tray menu picks one ------------------
-# The Pi does the switching over DDC (gestures.py -> lg-input.py; inputs in gestures.json).
-# While the pointer is on the Pi, PiLink forwards Win+Alt+M and the Pi's own keybind
-# (rc.xml) handles it; on the laptop this hotkey does.
-$script:monUdp = New-Object System.Net.Sockets.UdpClient
+# The Pi does the switching over DDC (PiLink gestures monitor_pi | monitor_other | monitor_toggle; they
+# work with sharing off too). While the pointer is on the Pi, PiLink forwards Win+Alt+M and the Pi's own
+# keybind (rc.xml) handles it; on the laptop this hotkey does.
 function Send-Monitor([string]$what) {   # pi | other | toggle
-    $b = [Text.Encoding]::UTF8.GetBytes("PRT1 $($cfg.token) g monitor_$what")
-    try { [void]$script:monUdp.Send($b, $b.Length, $cfg.pi, 4251) } catch {}
+    Send-PiLink @{ cmd = 'gesture'; g = "monitor_$what" }
     Write-TouchLog "monitor -> $what"
 }
 $script:hotkey = $null; $script:hotkeySeen = 0
@@ -260,28 +236,13 @@ function Enable-Hotkey([bool]$on) {
 }
 Enable-Hotkey (Get-Opt 'hotkey')
 
-# ---- receive files from the Pi ("Send to PC") ---------------------------------------------
-# Protocol: ~/pi-remote/README.md on the Pi ("file-transfer-v1"). The /wait reply carries
-#   "transfers": [ {"id", "path" (alias "source_path"), "name" (alias "filename"), "size", "status": "queued"} ]
-# next to cmd/state/clip, independent of sharing. Offers repeat every 30 s and after Pi restarts:
-# ids are saved (transfers-seen.json) before prompting, so nothing is asked or downloaded twice.
-# The laptop answers with POST /transfer (same X-Token pairing auth as /answer and /clip):
-#   {"id", "status": "accepted"}   -> download only if the reply says "accepted": true
-#   {"id", "status": "done", "saved_as": "C:\\full\\path"} | {"id", "status": "failed", "detail"} | {"id", "status": "declined"}
-# The file is then pulled with Windows OpenSSH scp (SFTP mode, key login, normal host-key
-# checking against %USERPROFILE%\.ssh\known_hosts), into a temporary file renamed on success.
-$XferLog      = Join-Path $Dir 'transfer.log'
-$XferSeenFile = Join-Path $Dir 'transfers-seen.json'
-$SshDir = Join-Path $env:WINDIR 'System32\OpenSSH'
-if (-not (Test-Path (Join-Path $SshDir 'scp.exe'))) {
-    $c = Get-Command scp.exe -ErrorAction SilentlyContinue
-    if ($c) { $SshDir = Split-Path $c.Source }
-}
-$ScpExe = Join-Path $SshDir 'scp.exe'
-$SshExe = Join-Path $SshDir 'ssh.exe'
-$script:xfers = @{}                                  # id -> transfer in progress (prompt, confirm, download)
-$script:xferDone = @{}                               # id -> time finished (persisted: no repeats)
-$script:xferReports = New-Object System.Collections.ArrayList   # results still to tell the Pi
+# ---- files and prompts ----------------------------------------------------------------------------
+# Files go over PiLink (spec 7.3): the Pi offers a file (PiLink event "file_offer"), the user accepts or
+# declines, PiLink.exe downloads it into the destination folder (new name if taken, never overwrites) and
+# tells the Pi the result. "Send files to the Pi" (tray) uploads with PiLink too; the Pi saves them in
+# ~/Downloads/PiLink. Offers repeat until answered; PiLink.exe de-duplicates them.
+$XferLog = Join-Path $Dir 'transfer.log'
+$script:offers = @{}                                 # fid -> offer waiting for the user's answer
 $script:balloonFile = $null; $script:balloonAt = [DateTime]::MinValue
 
 function Write-XferLog($line) {
@@ -329,267 +290,23 @@ $XferDefaultDest = Join-Path (Get-DownloadsDir) 'Pi Remote'
 
 function Get-XferSettings {
     $t = $cfg.transfer
-    [pscustomobject]@{
-        user     = $(if ($t -and $t.user) { [string]$t.user } else { '' })
-        port     = $(if ($t -and $t.port) { [int]$t.port } else { 22 })
-        identity = $(if ($t -and $t.identity) { [string]$t.identity } else { '' })
-        dest     = $(if ($t -and $t.dest) { [string]$t.dest } else { $XferDefaultDest })
-    }
+    [pscustomobject]@{ dest = $(if ($t -and $t.dest) { [string]$t.dest } else { $XferDefaultDest }) }
 }
 function Save-XferSettings($s) {
-    $all = Get-Content $Conf -Raw | ConvertFrom-Json        # keep pi / token as they are
-    $all | Add-Member -NotePropertyName transfer -NotePropertyValue $s -Force
-    $all | ConvertTo-Json -Depth 4 | Set-Content -Path $Conf -Encoding UTF8
-    $cfg | Add-Member -NotePropertyName transfer -NotePropertyValue $s -Force
+    $cfg | Add-Member -NotePropertyName transfer -NotePropertyValue ([pscustomobject]@{ dest = [string]$s.dest }) -Force
+    Save-Config
 }
-function Get-PiHost { $h = [string]$cfg.pi; if ($h -match ':') { "[$h]" } else { $h } }   # IPv6 needs brackets
 
 function Format-Size([long]$n) {
     if ($n -lt 1KB) { "$n bytes" } elseif ($n -lt 1MB) { '{0:N1} KB' -f ($n / 1KB) }
     elseif ($n -lt 1GB) { '{0:N1} MB' -f ($n / 1MB) } else { '{0:N2} GB' -f ($n / 1GB) }
 }
 function ConvertTo-ProcArg([string]$a) {
-    # One argument quoted by the Windows rules (CommandLineToArgvW). scp gets it as data: no shell
-    # runs on either side, so spaces, quotes and Unicode in names stay literal.
+    # One argument quoted by the Windows rules (CommandLineToArgvW).
     if ($a.Length -gt 0 -and $a -notmatch '[\s"]') { return $a }
     '"' + (($a -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
 }
-function Start-Native([string]$exe, [string[]]$argList) {
-    $psi = New-Object System.Diagnostics.ProcessStartInfo $exe
-    $psi.Arguments = @($argList | ForEach-Object { ConvertTo-ProcArg $_ }) -join ' '
-    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
-    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-    $psi.StandardErrorEncoding = [Text.Encoding]::UTF8; $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
-    $p = [System.Diagnostics.Process]::Start($psi)
-    $p.StandardInput.Close()                           # never wait for a password prompt
-    [pscustomobject]@{ Proc = $p; Err = $p.StandardError.ReadToEndAsync(); Out = $p.StandardOutput.ReadToEndAsync() }
-}
-function Get-SshArgs($s, [string]$portFlag) {
-    # BatchMode: never prompt (no password, no blind host-key accept). StrictHostKeyChecking is
-    # left at its default, so an unknown or changed Pi host key makes the copy fail, not proceed.
-    $a = @($portFlag, [string]$s.port, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15',
-           '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4')
-    if ($s.identity) { $a += @('-i', [string]$s.identity, '-o', 'IdentitiesOnly=yes') }
-    $a
-}
-function Get-SshProblem([string]$err, $s) {
-    $e = "$err"
-    if ($e -match 'REMOTE HOST IDENTIFICATION HAS CHANGED') {
-        return "The Pi's SSH host key has CHANGED since this laptop first trusted it. If the Pi was not reinstalled, " +
-               "someone may be intercepting the connection. If it was, remove its old line from $env:USERPROFILE\.ssh\known_hosts, then use Set up SSH key in the file-transfer settings to check and accept the new key."
-    }
-    if ($e -match 'Host key verification failed|host key is known') {
-        return "This laptop doesn't trust the Pi's SSH host key yet. Tray > File transfer settings > Set up SSH key connects once so you can check and accept it."
-    }
-    if ($e -match 'Load key|bad permissions|UNPROTECTED PRIVATE KEY|no such identity') { return "SSH can't use the identity file $($s.identity). Check it in the file-transfer settings." }
-    if ($e -match 'Permission denied \(|Too many authentication failures') {
-        return "The Pi refused the SSH login for $($s.user). Set up an SSH key: tray > File transfer settings > Set up SSH key."
-    }
-    if ($e -match 'Could not resolve|timed out|Connection refused|No route to host|unreachable|Connection reset|closed by') {
-        return "Can't reach the Pi's SSH server at $($cfg.pi) port $($s.port)."
-    }
-    if ($e -match 'No such file') { return 'That file is no longer on the Pi.' }
-    if ($e -match 'Permission denied') { return "The SSH user $($s.user) can't read that file on the Pi." }
-    if ($e -match 'No space left|not enough space|disk full') { return 'Not enough free space on this laptop.' }
-    $last = @($e -split "`r?`n" | Where-Object { $_.Trim() }) | Select-Object -Last 1
-    if ($last) { return "scp: $($last.Trim())" }
-    return 'scp failed without saying why.'
-}
-function Test-PiSsh($s) {
-    try {
-        $r = Start-Native $SshExe ((Get-SshArgs $s '-p') + @('--', "$($s.user)@$(Get-PiHost)", 'true'))
-    } catch { return "Can't run $SshExe : $($_.Exception.Message)" }
-    if (-not $r.Proc.WaitForExit(25000)) { try { $r.Proc.Kill() } catch {}; return "No answer from the Pi's SSH server at $($cfg.pi) port $($s.port)." }
-    $r.Proc.WaitForExit()
-    if ($r.Proc.ExitCode -eq 0) { return "OK: SSH login to $($s.user)@$($cfg.pi) works. Received files go to $($s.dest)." }
-    return Get-SshProblem $r.Err.Result $s
-}
-function Start-XferKeySetup($s) {
-    # Visible console so the user can check the host-key fingerprint and type the Pi password
-    # once (to install the key). Only fixed commands run there; the values are quoted literals.
-    $q = { param($v) "'" + ([string]$v -replace "'", "''") + "'" }
-    $key = if ($s.identity) { $s.identity } else { Join-Path $env:USERPROFILE '.ssh\id_ed25519' }
-    $head = "`$ssh = $(& $q $SshExe); `$keygen = $(& $q (Join-Path $SshDir 'ssh-keygen.exe')); `$key = $(& $q $key); " +
-            "`$target = $(& $q "$($s.user)@$(Get-PiHost)"); `$port = $(& $q $s.port); `$pi = $(& $q $cfg.pi)`n"
-    $body = @'
-$host.UI.RawUI.WindowTitle = 'Pi Remote: SSH key setup'
-Write-Host "Pi Remote: SSH key setup for $target (port $port)" -ForegroundColor Cyan
-[void][IO.Directory]::CreateDirectory((Split-Path $key))
-if (-not (Test-Path -LiteralPath $key)) {
-    Write-Host "`nCreating an SSH key: $key"
-    Write-Host 'When asked for a passphrase, press Enter twice (no passphrase). Pi Remote copies files in the'
-    Write-Host 'background and cannot type one (unless you load the key into the Windows ssh-agent service).'
-    & $keygen -t ed25519 -f $key -C "pi-remote@$env:COMPUTERNAME"
-    if ($LASTEXITCODE -ne 0) { Read-Host "`nKey creation failed. Press Enter to close"; exit 1 }
-}
-& $ssh -p $port -i $key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -- $target true 2>$null
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "`nThis key already logs in to the Pi. Nothing else to do." -ForegroundColor Green
-} else {
-    Write-Host "`nIf SSH now shows the Pi's host key fingerprint, compare it with the Pi's own"
-    Write-Host '(on the Pi run:  ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub ) and type yes only if they match.'
-    Write-Host "Then enter the Pi password for $target. It is used once to install the key and is not saved."
-    Get-Content -LiteralPath "$key.pub" | & $ssh -p $port -o ConnectTimeout=10 -- $target 'umask 077; mkdir -p .ssh; cat >> .ssh/authorized_keys'
-    & $ssh -p $port -i $key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -- $target true
-    if ($LASTEXITCODE -eq 0) { Write-Host "`nDone: the key works. Click Test connection in Pi Remote." -ForegroundColor Green }
-    else { Write-Host "`nThe key login still fails (see the messages above)." -ForegroundColor Red }
-}
-Read-Host "`nPress Enter to close"
-'@
-    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($head + $body))
-    Start-Process -FilePath (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') `
-        -ArgumentList "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $enc"
-}
 
-function Show-XferSettings {
-    $s = Get-XferSettings
-    $res = @{ saved = $false }
-    $pad = { param($l, $t, $r, $b) New-Object System.Windows.Forms.Padding $l, $t, $r, $b }
-    $f = New-Object System.Windows.Forms.Form -Property @{
-        Text = 'Pi Remote: file transfer'; FormBorderStyle = 'FixedDialog'; MaximizeBox = $false; MinimizeBox = $false
-        StartPosition = 'CenterScreen'; TopMost = $true; AutoSize = $true; AutoSizeMode = 'GrowAndShrink'; Padding = (& $pad 12 12 12 12)
-    }
-    $g = New-Object System.Windows.Forms.TableLayoutPanel -Property @{ ColumnCount = 3; AutoSize = $true; AutoSizeMode = 'GrowAndShrink' }
-    $f.Controls.Add($g)
-    $label = { param($text, $row)
-        $g.Controls.Add((New-Object System.Windows.Forms.Label -Property @{ Text = $text; AutoSize = $true; Anchor = 'Left'; Margin = (& $pad 0 7 10 7) }), 0, $row) }
-    $box = { param($text, $width, $row)
-        $b = New-Object System.Windows.Forms.TextBox -Property @{ Text = $text; Width = $width; Anchor = 'Left'; Margin = (& $pad 0 4 6 4) }
-        $g.Controls.Add($b, 1, $row); $b }
-
-    & $label 'Pi address' 0
-    $g.Controls.Add((New-Object System.Windows.Forms.Label -Property @{ Text = "$($cfg.pi)   (from pairing)"; AutoSize = $true; Anchor = 'Left'; Margin = (& $pad 0 7 6 7) }), 1, 0)
-    & $label 'SSH username' 1;  $uBox = & $box $s.user 200 1
-    & $label 'SSH port' 2
-    $pBox = New-Object System.Windows.Forms.NumericUpDown -Property @{ Minimum = 1; Maximum = 65535; Value = $s.port; Width = 80; Anchor = 'Left'; Margin = (& $pad 0 4 6 4) }
-    $g.Controls.Add($pBox, 1, 2)
-    & $label 'Identity file (optional)' 3; $iBox = & $box $s.identity 360 3
-    $iBrowse = New-Object System.Windows.Forms.Button -Property @{ Text = 'Browse...'; AutoSize = $true }
-    $g.Controls.Add($iBrowse, 2, 3)
-    & $label 'Save files to' 4; $dBox = & $box $s.dest 360 4
-    $dBrowse = New-Object System.Windows.Forms.Button -Property @{ Text = 'Browse...'; AutoSize = $true }
-    $g.Controls.Add($dBrowse, 2, 4)
-    $help = New-Object System.Windows.Forms.Label -Property @{
-        AutoSize = $true; MaximumSize = (New-Object System.Drawing.Size 560, 0); Margin = (& $pad 0 10 0 10)
-        Text = ("Files are copied with Windows OpenSSH (scp) using an SSH key, so no password is stored. The Pi's host key " +
-                "is checked against $env:USERPROFILE\.ssh\known_hosts. First time: click Set up SSH key, follow the window " +
-                "that opens, then Test connection. Leave Identity file empty to use your default key (~\.ssh\id_ed25519).")
-    }
-    $g.Controls.Add($help, 0, 5); $g.SetColumnSpan($help, 3)
-    $row = New-Object System.Windows.Forms.FlowLayoutPanel -Property @{ AutoSize = $true; Anchor = 'Right'; WrapContents = $false }
-    $g.Controls.Add($row, 0, 6); $g.SetColumnSpan($row, 3)
-    $bKey  = New-Object System.Windows.Forms.Button -Property @{ Text = 'Set up SSH key...'; AutoSize = $true }
-    $bTest = New-Object System.Windows.Forms.Button -Property @{ Text = 'Test connection'; AutoSize = $true }
-    $bSave = New-Object System.Windows.Forms.Button -Property @{ Text = 'Save'; AutoSize = $true }
-    $bCancel = New-Object System.Windows.Forms.Button -Property @{ Text = 'Cancel'; AutoSize = $true; DialogResult = 'Cancel' }
-    $row.Controls.AddRange(@($bKey, $bTest, $bSave, $bCancel))
-    $f.AcceptButton = $bSave; $f.CancelButton = $bCancel
-
-    $read = { [pscustomobject]@{ user = $uBox.Text.Trim(); port = [int]$pBox.Value; identity = $iBox.Text.Trim().Trim('"'); dest = $dBox.Text.Trim().Trim('"') } }
-    $check = { param($v)
-        if ($v.user -notmatch '^[A-Za-z_][A-Za-z0-9_.-]{0,31}$') { return 'Enter the SSH username you log in to the Pi with (letters, digits, _ . -).' }
-        if ($v.identity -and -not [IO.File]::Exists($v.identity)) { return "Identity file not found: $($v.identity)" }
-        if (-not $v.dest -or -not [IO.Path]::IsPathRooted($v.dest)) { return 'Choose a full folder path to save received files in.' }
-        $null }
-    $iBrowse.add_Click({
-        $o = New-Object System.Windows.Forms.OpenFileDialog -Property @{ Title = 'SSH private key'; Filter = 'All files|*.*'; InitialDirectory = (Join-Path $env:USERPROFILE '.ssh') }
-        if ($o.ShowDialog($f) -eq 'OK') { $iBox.Text = $o.FileName } })
-    $dBrowse.add_Click({
-        $o = New-Object System.Windows.Forms.FolderBrowserDialog -Property @{ Description = 'Save files received from the Pi in:'; SelectedPath = $dBox.Text }
-        if ($o.ShowDialog($f) -eq 'OK') { $dBox.Text = $o.SelectedPath } })
-    $bKey.add_Click({
-        $v = & $read; $e = & $check $v
-        if ($e) { Show-Msg $e 'Warning' | Out-Null } else { Start-XferKeySetup $v } })
-    $bTest.add_Click({
-        $v = & $read; $e = & $check $v
-        if ($e) { Show-Msg $e 'Warning' | Out-Null; return }
-        $f.UseWaitCursor = $true; [System.Windows.Forms.Application]::DoEvents()
-        try { $m = Test-PiSsh $v } finally { $f.UseWaitCursor = $false }
-        Show-Msg $m $(if ($m -like 'OK:*') { 'Information' } else { 'Warning' }) | Out-Null })
-    $bSave.add_Click({
-        $v = & $read; $e = & $check $v
-        if ($e) { Show-Msg $e 'Warning' | Out-Null; return }
-        try { Save-XferSettings $v; $res.saved = $true; $f.Close() }
-        catch { Show-Msg "Couldn't save the settings: $($_.Exception.Message)" 'Error' | Out-Null } })
-    [void]$f.ShowDialog()
-    $f.Dispose()
-    return $res.saved
-}
-
-function Get-SafeName([string]$name, [string]$path) {
-    # Windows-safe file name. Only the last part of the name is used, so it can never point
-    # outside the destination folder.
-    if (-not $name) { $name = $path.Substring($path.LastIndexOf('/') + 1) }
-    $name = $name.Substring($name.LastIndexOfAny([char[]]'/\') + 1)
-    $name = ($name -replace '[<>:"/\\|?*\x00-\x1f\x7f]', '_').Trim().TrimEnd('.', ' ')
-    if ($name -match '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\..*)?$') { $name = '_' + $name }
-    if (-not $name) { $name = 'file-from-pi' }
-    if ($name.Length -gt 150) {
-        $ext = [IO.Path]::GetExtension($name); if ($ext.Length -gt 20) { $ext = '' }
-        $name = $name.Substring(0, 150 - $ext.Length) + $ext
-    }
-    $name
-}
-function Move-ToAvailable([string]$part, [string]$dir, [string]$name) {
-    # Never overwrite: "name.ext", then "name (2).ext", "name (3).ext", ...
-    $stem = [IO.Path]::GetFileNameWithoutExtension($name); $ext = [IO.Path]::GetExtension($name)
-    if (-not $stem) { $stem = $name; $ext = '' }                 # ".bashrc"
-    for ($i = 1; $i -le 999; $i++) {
-        $target = [IO.Path]::Combine($dir, $(if ($i -eq 1) { $name } else { "$stem ($i)$ext" }))
-        if ([IO.File]::Exists($target) -or [IO.Directory]::Exists($target)) { continue }
-        try { [IO.File]::Move($part, $target); return $target }
-        catch [System.IO.IOException] { if (-not [IO.File]::Exists($target)) { throw } }   # taken just now: next
-    }
-    throw 'no free file name (999 copies already there)'
-}
-function Remove-XferPart($x) {
-    if ($x.Part -and [IO.File]::Exists($x.Part)) { try { [IO.File]::Delete($x.Part) } catch {} }
-}
-$XferFinal = @('done', 'failed', 'declined', 'cancelled', 'completed')
-function Load-XferSeen {
-    try {
-        if (-not (Test-Path $XferSeenFile)) { return }
-        $o = Get-Content $XferSeenFile -Raw | ConvertFrom-Json
-        foreach ($p in $o.PSObject.Properties) {
-            try {
-                $v = $p.Value
-                if ($v -is [string]) { $v = [pscustomobject]@{ s = 'done'; t = $v } }   # older format: finished ids
-                if (([DateTime]::Now - [DateTime]$v.t).TotalDays -lt 14) { $script:xferDone[$p.Name] = @{ s = [string]$v.s; t = [string]$v.t } }
-            } catch {}
-        }
-    } catch {}
-}
-function Set-XferSeen([string]$id, [string]$state) {
-    # Saved before prompting, so a restart never asks or downloads the same offer twice.
-    $script:xferDone[$id] = @{ s = $state; t = (Get-Date).ToString('o') }
-    Save-XferSeen
-}
-function Save-XferSeen {
-    try { $script:xferDone | ConvertTo-Json -Compress | Set-Content -Path $XferSeenFile -Encoding UTF8 } catch {}
-}
-function Send-XferPost($body) {
-    $content = [System.Net.Http.StringContent]::new(($body | ConvertTo-Json -Compress), [Text.Encoding]::UTF8, 'application/json')
-    $client.PostAsync("$base/transfer", $content)       # async: the tray loop never waits on it
-}
-function Add-XferReport($body) {
-    [void]$script:xferReports.Add(@{ body = $body; tries = 0; at = [DateTime]::Now; task = $null })
-}
-function Update-XferReports {
-    # Results are retried until the Pi takes them (it may be rebooting); 4xx = it doesn't want it.
-    for ($i = $script:xferReports.Count - 1; $i -ge 0; $i--) {
-        $r = $script:xferReports[$i]
-        if ($r.task) {
-            if (-not $r.task.IsCompleted) { continue }
-            $t = $r.task; $r.task = $null
-            $ok = -not $t.IsFaulted -and -not $t.IsCanceled -and [int]$t.Result.StatusCode -lt 500
-            $r.tries++
-            if ($ok -or $r.tries -ge 30) { $script:xferReports.RemoveAt($i) }
-            else { $r.at = [DateTime]::Now.AddSeconds([Math]::Min(60, 5 * $r.tries)) }
-        } elseif ([DateTime]::Now -ge $r.at) {
-            $r.task = Send-XferPost $r.body
-        }
-    }
-}
 # ---- notices: glass cards like the prompts (bottom-right, close by themselves) -------------------
 $script:toasts = New-Object System.Collections.ArrayList
 
@@ -665,59 +382,16 @@ function Get-ShortPath([string]$d) {
     $d
 }
 
-function Get-XferRequests($msg) {
-    @(@($msg.transfers) + @($msg.transfer) | Where-Object { $_ -and $_.id })
-}
-function Receive-XferRequest($r) {
-    $id = [string]$r.id
-    if ($id -notmatch '^[A-Za-z0-9_-]{1,64}$') { Write-XferLog "ignored offer with bad id"; return }
-    if ($script:xfers.ContainsKey($id)) { return }                     # repeat of one in progress
-    if ($XferFinal -contains [string]$r.status) { return }              # the Pi already finished it
-    $seen = $script:xferDone[$id]
-    if ($seen) {
-        if ($XferFinal -notcontains $seen.s) {
-            # Prompted or downloading when this app last stopped (crash, sign-out): close it
-            # instead of asking again; the user can simply send the file again.
-            Set-XferSeen $id 'failed'
-            Add-XferReport @{ id = $id; status = 'failed'; detail = 'Interrupted: Pi Remote on the laptop restarted before this finished. Send the file again.' }
-            Write-XferLog "$id interrupted earlier ($($seen.s)), reported failed"
-        }
-        return
-    }
-    $path = $(if ($r.path) { [string]$r.path } else { [string]$r.source_path })
-    $offeredName = $(if ($r.name) { [string]$r.name } else { [string]$r.filename })
-    $size = [long]-1; [void][long]::TryParse([string]$r.size, [ref]$size)
-    $bad = $null
-    if (-not $path.StartsWith('/') -or $path.EndsWith('/') -or $path.Length -gt 4096 -or $path -match '[\x00-\x1f\x7f]') { $bad = 'invalid source path' }
-    elseif ($path.Contains('\')) { $bad = 'Windows scp cannot fetch a path containing a backslash (\); rename it on the Pi' }
-    elseif ($size -lt 0) { $bad = 'invalid file size' }
-    if ($bad) {
-        Set-XferSeen $id 'failed'
-        Add-XferReport @{ id = $id; status = 'failed'; detail = "Rejected by the laptop: $bad." }
-        Write-XferLog "$id rejected: $bad ($path)"
-        return
-    }
-    $s = Get-XferSettings
-    $x = [pscustomobject]@{ Id = $id; Path = $path; Name = (Get-SafeName $offeredName $path); Size = $size
-                            State = 'asking'; Settings = $s; Form = $null; Task = $null; Run = $null; Part = $null }
-    $script:xfers[$id] = $x
-    Set-XferSeen $id 'prompted'
-    Write-XferLog "$id offered: $path ($size bytes)"
-    try { $x.Form = Show-XferPrompt $x }
-    catch { Complete-Xfer $x 'failed' "Couldn't show the prompt: $($_.Exception.Message)" }
-}
-function Show-XferPrompt($x) {
-    # Not modal: the tray loop (polling, clipboard, other transfers) keeps running meanwhile.
+function Show-XferPrompt($o) {
+    # Not modal: the tray loop (PiLink events, clipboard, other offers) keeps running meanwhile.
+    $dest = (Get-XferSettings).dest
     if ($script:glass) {
         try {
             $dot = [string][char]0xB7
-            $type = [PiGlassPrompt]::FileTypeName($x.Name)
-            $where = $x.Settings.dest
-            if ($where.StartsWith("$env:USERPROFILE\", [StringComparison]::OrdinalIgnoreCase)) { $where = $where.Substring($env:USERPROFILE.Length + 1) }
-            $details = "$(if ($type) { "$type  $dot  " })$(Format-Size $x.Size)`nSaves to $where"
-            if (-not $x.Settings.user) { $details += "`nYou'll be asked for the Pi's SSH login first." }
-            $p = [PiGlassPrompt]::new("Pi Remote  $dot  from the Raspberry Pi", 'Receive a file from the Pi?', $x.Name, $details,
-                                      [PiGlassPrompt]::FileIcon($x.Name), 'Accept', 'Decline')
+            $type = [PiGlassPrompt]::FileTypeName($o.Name)
+            $details = "$(if ($type) { "$type  $dot  " })$(if ($o.Size -ge 0) { Format-Size $o.Size })`nSaves to $(Get-ShortPath $dest)"
+            $p = [PiGlassPrompt]::new("Pi Remote  $dot  from $($o.Pi)", 'Receive a file from the Pi?', $o.Name, $details,
+                                      [PiGlassPrompt]::FileIcon($o.Name), 'Accept', 'Decline')
             $p.Show()
             return $p
         } catch { Write-XferLog "glass prompt: $($_.Exception.Message)" }
@@ -728,13 +402,12 @@ function Show-XferPrompt($x) {
         StartPosition = 'CenterScreen'; TopMost = $true; AutoSize = $true; AutoSizeMode = 'GrowAndShrink'; Padding = $pad
     }
     $f.Tag = @{ answer = $null }
-    $setupNote = if ($x.Settings.user) { '' } else { "`n`nFile transfer isn't set up yet: you'll be asked for the Pi's SSH login first." }
     $g = New-Object System.Windows.Forms.TableLayoutPanel -Property @{ ColumnCount = 1; AutoSize = $true; AutoSizeMode = 'GrowAndShrink' }
     $l = New-Object System.Windows.Forms.Label -Property @{
         AutoSize = $true; MaximumSize = (New-Object System.Drawing.Size 520, 0); UseMnemonic = $false
-        Text = ("The Raspberry Pi wants to send this file to the laptop:`n`n" +
-                "File:   $($x.Name)`nSize:   $(Format-Size $x.Size)`nSave to:   $($x.Settings.dest)`n`n" +
-                "If a file with that name is already there, the new one gets a number added.$setupNote")
+        Text = ("$($o.Pi) wants to send this file to the laptop:`n`n" +
+                "File:   $($o.Name)`nSize:   $(Format-Size $o.Size)`nSave to:   $dest`n`n" +
+                "If a file with that name is already there, the new one gets a number added.")
     }
     $btns = New-Object System.Windows.Forms.FlowLayoutPanel -Property @{ AutoSize = $true; Anchor = 'Right'; WrapContents = $false; Margin = (New-Object System.Windows.Forms.Padding 0, 14, 0, 0) }
     $yes = New-Object System.Windows.Forms.Button -Property @{ Text = 'Accept'; AutoSize = $true }
@@ -749,116 +422,70 @@ function Show-XferPrompt($x) {
     $f.Show(); $f.Activate()
     $f
 }
-function Initialize-XferAccept($x) {
-    # Returns a problem text, or $null when ready to ask the Pi and download.
-    $s = Get-XferSettings
-    if (-not $s.user) {
-        if (-not (Show-PiSettings 'files')) { [void](Show-XferSettings) }
-        $s = Get-XferSettings
-        if (-not $s.user) { return 'File transfer is not set up (no SSH username).' }
-    }
-    $x.Settings = $s
-    try { [void][IO.Directory]::CreateDirectory($s.dest) } catch { return "Can't create the folder $($s.dest): $($_.Exception.Message)" }
-    try {
-        $free = ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($s.dest))).AvailableFreeSpace
-        if ($x.Size -gt $free) { return "Not enough free space: the file needs $(Format-Size $x.Size), $(Format-Size $free) is free." }
-    } catch {}                                          # network share etc.: let scp find out
-    if (-not [IO.File]::Exists($ScpExe)) { return 'Windows OpenSSH (scp.exe) is not installed. Settings > System > Optional features > OpenSSH Client.' }
-    $null
-}
-function Start-XferDownload($x) {
-    $s = $x.Settings
-    $x.Part = [IO.Path]::Combine($s.dest, ".$($x.Id).pi-remote-part")   # renamed only after success
-    Remove-XferPart $x
-    # SFTP mode (-s): the remote path is not given to a shell on the Pi. scp still expands
-    # wildcards in it, so * ? [ become [*] [?] [[] to match only this one file (backslash
-    # escapes don't work: Windows scp turns \ into /).
-    $remote = ($x.Path -replace '([*?\[])', '[$1]')
-    $argList = @('-s') + (Get-SshArgs $s '-P') + @('--', "$($s.user)@$(Get-PiHost):$remote", $x.Part)
-    try { $x.Run = Start-Native $ScpExe $argList }
-    catch { Complete-Xfer $x 'failed' "Can't start scp: $($_.Exception.Message)"; return }
-    $x.State = 'downloading'
-    Write-XferLog "$($x.Id) downloading to $($x.Part)"
-}
-function Finish-XferDownload($x) {
-    $code = $x.Run.Proc.ExitCode
-    if ($code -ne 0) { Complete-Xfer $x 'failed' (Get-SshProblem $x.Run.Err.Result $x.Settings); return }
-    if (-not [IO.File]::Exists($x.Part)) { Complete-Xfer $x 'failed' 'scp finished but no file arrived.'; return }
-    $got = ([IO.FileInfo]::new($x.Part)).Length
-    if ($got -ne $x.Size) {
-        Complete-Xfer $x 'failed' "Size mismatch: received $got bytes, the Pi announced $($x.Size) (the file may have changed while sending). Send it again."
-        return
-    }
-    try { $final = Move-ToAvailable $x.Part $x.Settings.dest $x.Name }
-    catch { Complete-Xfer $x 'failed' "Received, but couldn't save it as $($x.Name): $($_.Exception.Message)"; return }
-    Complete-Xfer $x 'done' '' $final
-}
-function Complete-Xfer($x, [string]$status, [string]$detail, [string]$saved, [switch]$NoReport) {
-    if ($x.Form) { try { $x.Form.Dispose() } catch {}; $x.Form = $null }
-    if ($status -ne 'done') { Remove-XferPart $x }
-    $script:xfers.Remove($x.Id)
-    Set-XferSeen $x.Id $status
-    if (-not $NoReport) {
-        $body = @{ id = $x.Id; status = $status }
-        if ($status -eq 'done') { $body.saved_as = $saved }             # full Windows path
-        elseif ($status -eq 'failed') { $body.detail = $detail }
-        Add-XferReport $body
-    }
-    Write-XferLog "$($x.Id) $status $(if ($saved) { "-> $saved " })$detail"
-    switch ($status) {
-        'done'      { Show-Toast 'File received from the Pi' "$(Format-Size $x.Size)  $([char]0xB7)  saved in $(Get-ShortPath (Split-Path $saved))" 'ok' $saved }
-        'failed'    { Show-Toast 'File transfer failed' "$($x.Name): $detail" 'warn' }
-        'cancelled' { Show-Toast 'File transfer cancelled' "$($x.Name): $detail" 'info' }
+function Receive-FileOffer($e) {
+    $fid = [string]$e.fid
+    if (-not $fid -or $script:offers.ContainsKey($fid)) { return }
+    $size = [long]-1; [void][long]::TryParse([string]$e.size, [ref]$size)
+    $o = [pscustomobject]@{ Fid = $fid; Name = [string]$e.name; Size = $size; Pi = $(if ($e.pi) { [string]$e.pi } else { 'the Pi' }); Form = $null }
+    $script:offers[$fid] = $o
+    Write-XferLog "offer $fid from $($o.Pi): $($o.Name) ($size bytes)"
+    try { $o.Form = Show-XferPrompt $o }
+    catch {
+        Write-XferLog "prompt failed: $($_.Exception.Message)"
+        $script:offers.Remove($fid)
+        Send-PiLink @{ cmd = 'file_answer'; fid = $fid; accept = $false }
     }
 }
-function Update-Xfers {
-    foreach ($x in @($script:xfers.Values)) {
-        if ($x.State -eq 'asking') {
-            $ans = Get-PromptAnswer $x.Form
-            if (-not $ans) { continue }
-            $x.Form.Dispose(); $x.Form = $null
-            if ($ans -ne 'yes') { Complete-Xfer $x 'declined' 'Declined on the laptop.'; continue }
-            $problem = Initialize-XferAccept $x
-            if ($problem) { Complete-Xfer $x 'failed' $problem; continue }
-            $x.Task = Send-XferPost @{ id = $x.Id; status = 'accepted' }
-            $x.State = 'confirming'
-        } elseif ($x.State -eq 'confirming') {
-            if (-not $x.Task.IsCompleted) { continue }
-            $t = $x.Task; $x.Task = $null
-            if ($t.IsFaulted -or $t.IsCanceled) { Complete-Xfer $x 'failed' "Couldn't reach the Pi to start the transfer."; continue }
-            # Download only on an explicit "accepted": true. The Pi refuses finished offers and
-            # files that disappeared or changed size; show its reason and stop.
-            $reply = $null
-            try { $reply = [Text.Encoding]::UTF8.GetString($t.Result.Content.ReadAsByteArrayAsync().Result) | ConvertFrom-Json } catch {}
-            if (-not ($t.Result.IsSuccessStatusCode -and $reply.accepted -eq $true)) {
-                $why = @($reply.detail, $reply.error, $reply.message, $reply.transfer.detail) | Where-Object { $_ } | Select-Object -First 1
-                if (-not $why) {
-                    $why = if ($t.Result.IsSuccessStatusCode) { 'it has already finished, or the file was removed or changed on the Pi.' }
-                           else { "HTTP $([int]$t.Result.StatusCode) $($t.Result.ReasonPhrase)." }
-                }
-                Complete-Xfer $x 'cancelled' "The Pi refused this transfer: $why" -NoReport
-                continue
-            }
-            Set-XferSeen $x.Id 'accepted'
-            Start-XferDownload $x
-        } elseif ($x.State -eq 'downloading') {
-            if ($x.Run.Proc.HasExited -and $x.Run.Err.IsCompleted) { Finish-XferDownload $x }
+function Close-FileOffer([string]$fid) {
+    # The Pi withdrew the offer (another PC took it, or it was cancelled there).
+    $o = $script:offers[$fid]
+    if (-not $o) { return }
+    if ($o.Form) { try { $o.Form.Close(); $o.Form.Dispose() } catch {} }
+    $script:offers.Remove($fid)
+    Write-XferLog "offer $fid withdrawn by the Pi"
+}
+function Update-Offers {
+    foreach ($o in @($script:offers.Values)) {
+        if (-not $o.Form) { continue }
+        $a = Get-PromptAnswer $o.Form
+        if (-not $a) { continue }
+        try { $o.Form.Dispose() } catch {}
+        $o.Form = $null; $script:offers.Remove($o.Fid)
+        if ($a -ne 'yes') {
+            Send-PiLink @{ cmd = 'file_answer'; fid = $o.Fid; accept = $false }
+            Write-XferLog "declined $($o.Fid)"; continue
         }
+        $dest = (Get-XferSettings).dest
+        try { [void][IO.Directory]::CreateDirectory($dest) }
+        catch {
+            Show-Toast "Can't save the file" "The folder $dest can't be created: $($_.Exception.Message). Choose another one in Settings > File transfer." 'warn'
+            Send-PiLink @{ cmd = 'file_answer'; fid = $o.Fid; accept = $false }
+            continue
+        }
+        Send-PiLink @{ cmd = 'file_answer'; fid = $o.Fid; accept = $true; dir = $dest }
+        Write-XferLog "accepted $($o.Fid) -> $dest"
     }
+}
+function Send-FilesToPi {
+    $pi = Get-PiLinkPi
+    if (-not $pi -or $pi.state -ne 'connected') { Show-Toast 'Pi not connected' 'Files can be sent once Pi Remote is connected to the Pi.' 'warn'; return }
+    $d = New-Object System.Windows.Forms.OpenFileDialog -Property @{ Multiselect = $true; Title = "Send files to $($pi.name)" }
+    $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }
+    try {
+        if ($d.ShowDialog($owner) -ne 'OK' -or -not $d.FileNames.Count) { return }
+        Send-PiLink @{ cmd = 'send_files'; paths = @($d.FileNames) }
+        Write-XferLog "sending $($d.FileNames.Count) file(s) to $($pi.name)"
+        Show-Toast 'Sending to the Pi' ("$($d.FileNames.Count) file(s) to $($pi.name). They arrive in Downloads/PiLink there.") 'info'
+    } finally { $owner.Dispose(); $d.Dispose() }
 }
 function Stop-AllXfers {
-    foreach ($x in @($script:xfers.Values)) {
-        if ($x.Form) { try { $x.Form.Dispose() } catch {} }
-        if ($x.Run -and -not $x.Run.Proc.HasExited) { try { $x.Run.Proc.Kill(); [void]$x.Run.Proc.WaitForExit(3000) } catch {} }
-        Remove-XferPart $x
-        Set-XferSeen $x.Id 'failed'
-        try { [void](Send-XferPost @{ id = $x.Id; status = 'failed'; detail = 'Pi Remote on the laptop was closed before this finished.' }).Wait(3000) } catch {}
-    }
+    # Unanswered offers: close the prompts; the Pi offers them again next time.
+    foreach ($o in @($script:offers.Values)) { if ($o.Form) { try { $o.Form.Dispose() } catch {} } }
+    $script:offers.Clear()
 }
-Load-XferSeen
-try {   # leftovers from a crash: only our own temporary files
+try {   # leftovers from a crash: only PiLink's own temporary files
     $d0 = (Get-XferSettings).dest
-    if ([IO.Directory]::Exists($d0)) { Get-ChildItem -LiteralPath $d0 -Filter '.*.pi-remote-part' -Force | Remove-Item -Force }
+    if ([IO.Directory]::Exists($d0)) { Get-ChildItem -LiteralPath $d0 -Filter '.*.pilink-part' -Force | Remove-Item -Force }
 } catch {}
 
 # ---- tray icon ----------------------------------------------------------------------------
@@ -902,8 +529,9 @@ public class PiLinkAgent {
         p.BeginOutputReadLine();
     }
     public bool Running { get { try { return p != null && !p.HasExited; } catch { return false; } } }
-    public void Send(string line) {
-        try { if (Running) { p.StandardInput.WriteLine(line); p.StandardInput.Flush(); } } catch { }
+    readonly object sendLock = new object();
+    public void Send(string line) {   // also called from the touchpad thread (PiTouchBridge.Sink)
+        lock (sendLock) { try { if (Running) { p.StandardInput.WriteLine(line); p.StandardInput.Flush(); } } catch { } }
     }
     public void Stop() {
         Send("{\"cmd\":\"quit\"}");
@@ -930,6 +558,7 @@ function Start-PiLinkAgent {
     if (-not (Test-Path $PiLinkExe)) { Write-PiLinkLog "missing $PiLinkExe"; $script:pl.restartAt = [DateTime]::Now.AddMinutes(1); return }
     try {
         $a = [PiLinkAgent]::new($PiLinkExe); $a.Start(); $script:pl.agent = $a
+        Set-TouchSink
         Write-PiLinkLog 'PiLink started'
     } catch {
         Write-PiLinkLog "PiLink failed to start: $($_.Exception.Message)"
@@ -1012,6 +641,18 @@ function Update-PiLink {
             'pointer'  { Set-OnPi ([bool]$e.on_pi) }
             'notice'   { Show-Toast 'Pi Remote' ([string]$e.text) 'info' }
             'error'    { Write-PiLinkLog "PiLink: $($e.text)" }
+            # clipboard and files (PiLink spec section 7)
+            'clip'     { if ($script:sharing -and -not $script:clipNoSync) { Set-ClipFromPi ([string]$e.text) } }
+            'file_offer'  { try { Receive-FileOffer $e } catch { Write-XferLog "offer error: $($_.Exception.Message)" } }
+            'file_cancel' { Close-FileOffer ([string]$e.fid) }
+            'file_done'   { Write-XferLog "received $($e.fid) -> $($e.path)"
+                            Show-Toast 'File received' "From $($e.pi), saved in $(Get-ShortPath (Split-Path ([string]$e.path)))" 'ok' ([string]$e.path) }
+            'file_failed' { Write-XferLog "receive $($e.fid) failed: $($e.error)"
+                            Show-Toast "Couldn't receive a file" "$($e.name): $($e.error)" 'warn' }
+            'file_sent'   { Write-XferLog "sent $($e.path) -> $($e.saved_as)"
+                            Show-Toast 'Sent to the Pi' "$($e.name) is in Downloads/PiLink on $($e.pi)$(if ($e.saved_as -and $e.saved_as -ne $e.name) { " as $($e.saved_as)" })." 'ok' }
+            'send_failed' { Write-XferLog "send $($e.path) failed: $($e.error)"
+                            Show-Toast "Couldn't send a file" "$($e.name): $($e.error)" 'warn' }
         }
     }
     if ($changed) { Update-PiLinkStatus }
@@ -1023,11 +664,12 @@ function Update-PiLink {
     }
 }
 # ---- shared clipboard (text, only while sharing) ------------------------------------------
-# The Pi sends its copies on the /wait reply ("clip"); ours go to POST /clip. clipSync is the
+# Over PiLink: the Pi's copies arrive as "clip" events, ours go out with the "clip" command (PiLink
+# sends short text inline and longer text, up to 1 MiB, over its stream channel). clipSync is the
 # text both sides already have, so neither side sends it back. Line endings: CRLF here, LF there.
 Add-Type -Namespace PiRemote -Name Native -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();'
 $ClipMax = 1MB
-$script:clipId = ''; $script:clipSync = $null
+$script:clipSync = $null
 $script:clipWinSeq = [PiRemote.Native]::GetClipboardSequenceNumber()
 
 function Set-ClipFromPi([string]$text) {
@@ -1050,9 +692,9 @@ function Send-LocalClip {
     if (-not $text -or $text.Length -gt $ClipMax) { return }
     $text = $text -replace "`r`n", "`n"
     if ($text -ceq $script:clipSync) { return }
+    if ([Text.Encoding]::UTF8.GetByteCount($text) -gt $ClipMax) { return }   # bigger copies stay local
     $script:clipSync = $text
-    $content = [System.Net.Http.StringContent]::new((@{ text = $text } | ConvertTo-Json -Compress), [Text.Encoding]::UTF8, 'application/json')
-    $null = $client.PostAsync("$base/clip", $content)   # fire and forget: never blocks the tray
+    Send-PiLink @{ cmd = 'clip'; text = $text }        # PiLink sends it on its own threads: never blocks the tray
 }
 
 function End-Sharing($note, $tellPi) {
@@ -1086,6 +728,13 @@ $menu.add_Opening({
 $menu.Items.Add('Monitor: show laptop').add_Click({ Send-Monitor 'other' })
 $menu.Items.Add('Monitor: show Pi   (Win+Alt+M toggles)').add_Click({ Send-Monitor 'pi' })
 [void]$menu.Items.Add('-')
+$miSend = $menu.Items.Add('Send files to the Pi...')
+$miSend.add_Click({ Send-FilesToPi })
+$menu.add_Opening({
+    $pi = Get-PiLinkPi
+    $miSend.Text = $(if ($pi) { "Send files to $($pi.name)..." } else { 'Send files to the Pi...' })
+    $miSend.Enabled = [bool]($pi -and $pi.state -eq 'connected')
+})
 $menu.Items.Add('Open received files').add_Click({ Open-ReceivedFolder })
 [void]$menu.Items.Add('-')
 $menu.Items.Add('Quit').add_Click({ $script:running = $false })
@@ -1101,47 +750,15 @@ $tray.add_BalloonTipClicked({
 Set-Status 'starting PiLink...'
 Start-PiLinkAgent
 
-# ---- main loop: long-poll the Pi; DoEvents keeps the tray responsive ----------------------
-$script:task = $null; $script:retryAt = [DateTime]::MinValue; $script:backoff = 0
-$script:lostSince = $null
+# ---- main loop: PiLink events, clipboard, prompts; DoEvents keeps the tray responsive ---------------
 function Step-MainBody {
-    $now = [DateTime]::Now
-    if (-not $script:task -and $now -ge $script:retryAt) {
-        $script:task = $client.GetAsync("$base/wait?clip=" + [uri]::EscapeDataString($script:clipId))
-    } elseif ($script:task -and $script:task.IsCompleted) {
-        $resp = $null
-        if (-not $script:task.IsFaulted -and -not $script:task.IsCanceled) { $resp = $script:task.Result }
-        $script:task = $null
-        # HTTP is only for clipboard and file transfer now; keyboard/mouse status comes from PiLink.
-        if ($resp -and [int]$resp.StatusCode -eq 403) {
-            Show-Toast 'Pairing code rejected' 'Clipboard and file transfer need the Pi pairing code again: Settings > Connection > Pair again.' 'warn'
-            $script:retryAt = $now.AddMinutes(5)
-        } elseif (-not $resp -or -not $resp.IsSuccessStatusCode) {
-            if (-not $script:lostSince) { $script:lostSince = $now }
-            $script:backoff = if ($script:sharing) { 3 } else { [Math]::Min(60, [Math]::Max(5, $script:backoff * 2)) }
-            $script:retryAt = $now.AddSeconds($script:backoff)
-        } else {
-            $script:backoff = 0; $script:lostSince = $null
-            $msg = $null
-            # Explicit UTF-8: the Pi's Content-Type has no charset (file names, clipboard text).
-            try { $msg = [Text.Encoding]::UTF8.GetString($resp.Content.ReadAsByteArrayAsync().Result) | ConvertFrom-Json } catch {}
-            if ($msg.clipid) { $script:clipId = [string]$msg.clipid }
-            if ($script:sharing -and $msg.clip -and -not $script:clipNoSync) { Set-ClipFromPi ([string]$msg.clip) }
-            if ($msg) {   # file offers work with or without keyboard/mouse sharing
-                try { foreach ($r in (Get-XferRequests $msg)) { Receive-XferRequest $r } }
-                catch { Write-XferLog "offer error: $($_.Exception.Message)" }
-            }
-            # Share requests come over PiLink now; an old-style HTTP request is ignored.
-            if ($msg.cmd -eq 'request') { Write-PiLinkLog 'ignored an HTTP share request (the Pi button should use PiLink)' }
-        }
-    }
     Update-PiLink
     if ($script:sharing -and -not $script:clipNoSync) { Send-LocalClip }
     if ($script:hotkey -and $script:hotkey.Presses -ne $script:hotkeySeen) {
         $script:hotkeySeen = $script:hotkey.Presses
         Send-Monitor 'toggle'
     }
-    try { Update-Xfers; Update-XferReports } catch { Write-XferLog "transfer error: $($_.Exception.Message)" }
+    try { Update-Offers } catch { Write-XferLog "offer error: $($_.Exception.Message)" }
     if ($script:touch) { $l = $null; while ($script:touch.Logs.TryDequeue([ref]$l)) { Write-TouchLog $l } }
 }
 
@@ -1172,4 +789,3 @@ if ($script:hotkey) { $script:hotkey.Release() }
 $tray.Visible = $false
 $tray.Dispose()
 $mutex.ReleaseMutex()
-if ($script:restartAfter) { Start-Hidden '-Restart' }   # paired again: start fresh with the new code

@@ -1,46 +1,41 @@
-Pi Remote - laptop side
+Pi Remote - laptop side (3.1)
 
 1. Run PiRemote-Setup-<version>.exe (no administrator rights needed; installs to
-   %LOCALAPPDATA%\Programs\Pi Remote). When it finishes, Pi Remote asks for the Pi address and
-   pairing code (for the clipboard and file transfer) and which side of the laptop the Pi's
-   screen is on. Pi Remote then sits in the tray and starts at sign-in.
+   %LOCALAPPDATA%\Programs\Pi Remote). When it finishes, Pi Remote opens its settings window
+   and starts pairing by itself: the Pi shows a 4-digit code, type it in, check that the
+   fingerprint is the same on both screens and press Matches on both.
+   (Pairing on the Pi is open by itself while no PC is paired; otherwise run: pilink pair)
    Uninstall: Settings > Apps > Installed apps > Pi Remote. Settings and pairing are kept in
    %APPDATA%\PiRemote unless you choose to delete them.
-2. Settings > Connection > Keyboard and mouse > Pair: type the 4-digit code the Pi shows,
-   check the fingerprint on both screens and press Matches on both.
-3. Share from the Pi (mouse icon next to the clock) or from the tray menu. Click Yes on the
+2. Share from the Pi (mouse icon next to the clock) or from the tray menu. Click Allow on the
    laptop unless "Always allow" is on. Move the pointer off the chosen edge to reach the Pi;
    Ctrl+Shift+Alt+Win brings it back.
 
-Keyboard and mouse use PiLink (PiLink\bin\PiLink.exe, encrypted UDP 4260, see PiLink\).
+Everything goes over PiLink (PiLink\bin\PiLink.exe; encrypted UDP 4260 for keyboard, mouse,
+gestures and control, encrypted TCP 4260 for long copied text and files; see docs\ in the repo).
+There is no Pi address, HTTP port or SSH setup any more: PiLink finds the Pi on the network.
 If Windows Firewall asks about PiLink, allow it on Private networks.
-Tray icon: right-click for Share / Stop sharing, Settings, Quit.
-Lan Mouse is no longer used (removed 4 Dec 2026; copy in _backup-before-pilink-20261204).
 
-Receiving files from the Pi ("Send to PC")
-- Tray > File transfer settings: SSH username / port / optional key file / folder
-  (default Downloads\Pi Remote). Set up SSH key installs a key once; Test connection checks it.
-- Protocol (file-transfer-v1): see ~/pi-remote/README.md on the Pi. The /wait reply has a
-  "transfers" array ({id, path|source_path, name|filename, size, status}). The laptop POSTs
-  /transfer (X-Token): "accepted" first (downloads only on "accepted": true), then
-  "done" + saved_as (full path), "failed" + detail, or "declined". Offers repeat; ids are
-  remembered in %APPDATA%\PiRemote\transfers-seen.json so nothing is asked twice.
-- The copy uses Windows OpenSSH scp (SFTP mode, host key checked, no password prompts) into
-  a hidden .<id>.pi-remote-part file, renamed after success; existing files are never
+- Copied text: while sharing, text copied on either side is pasted on the other (General >
+  Share copied text). Up to 1 MB.
+- Files from the Pi (Send to PC on the Pi): the laptop asks Accept / Decline, then saves into
+  the folder in Settings > File transfer (default Downloads\Pi Remote). Existing files are never
   overwritten ("name (2).ext"). Log: %APPDATA%\PiRemote\transfer.log
+- Files to the Pi: tray > Send files to <Pi>..., or Settings > File transfer > Choose files.
+  The Pi saves them in ~/Downloads/PiLink.
+- Touchpad: two-finger scrolling and gestures go to the Pi while sharing; Win+Alt+M switches
+  the monitor input.
 
-Settings window (Pi Remote 2.0)
-- Opening Pi Remote from the Start menu shows the settings window; starting at sign-in
-  stays quiet in the tray (-Autostart). Opening it again while it runs brings the window
-  forward. Tray: double-click or right-click > Settings.
-- Connection: Pi address, Test, Pair again; Keyboard and mouse (PiLink): Pair, Remove,
-  Always allow, screen side, pointer speed. General: start at sign-in, show window on open,
-  share copied text, touchpad gestures, Win+Alt+M, monitor switch buttons.
-  File transfer: SSH user/port/key, Set up SSH key, Test, folder. About: folders, Quit.
-- Files: PiSettings.xaml (layout), PiSettings.ps1 (logic), PiPrompt.cs (glass prompts
-  and the acrylic window backdrop). Options are saved in config.json "options".
+Settings window
+- Opening Pi Remote from the Start menu shows the settings window; starting at sign-in stays
+  quiet in the tray (-Autostart). Tray: double-click or right-click > Settings.
+- Connection: PiLink pairing (Pair, Remove, Always allow), screen side, pointer speed.
+  General: start at sign-in, show window on open, share copied text, touchpad gestures,
+  Win+Alt+M, monitor switch buttons. File transfer: send files, folder for received files.
+  About: version, folders, Quit.
+- Files: PiSettings.xaml (layout), PiSettings.ps1 (logic), PiPrompt.cs (glass prompts and the
+  acrylic window backdrop). Options are saved in %APPDATA%\PiRemote\config.json.
 
 Launcher
-- "Pi Remote.exe" (Launcher.cs) starts PiRemote.ps1 with no console window; both shortcuts
-  (Startup: -Autostart, Start menu: none) point to it. PiRemote.ico is the app icon.
-  Rebuild both with Build-Launcher.ps1 after changing Launcher.cs.
+- "Pi Remote.exe" (launcher\Launcher.cs) starts PiRemote.ps1 with no console window; both
+  shortcuts (Startup: -Autostart, Start menu: none) point to it.
