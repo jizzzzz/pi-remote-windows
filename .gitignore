@@ -1,0 +1,5 @@
+# build output
+/dist/
+/build/
+/pilink/bin/
+*.pdb

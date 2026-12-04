@@ -1,0 +1,566 @@
+<!-- Pi Remote settings window (loaded by PiRemote.ps1). Colours are DynamicResources set
+     from the script for the light or dark Windows theme; the window itself is acrylic glass. -->
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Pi Remote" Width="880" Height="640" MinWidth="760" MinHeight="520"
+        WindowStartupLocation="CenterScreen" ResizeMode="CanResize"
+        Background="Transparent" Foreground="{DynamicResource Fg}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13.5"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <WindowChrome.WindowChrome>
+    <WindowChrome GlassFrameThickness="-1" CaptionHeight="44" ResizeBorderThickness="6" UseAeroCaptionButtons="True" CornerRadius="0"/>
+  </WindowChrome.WindowChrome>
+
+  <Window.Resources>
+    <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+    <Style x:Key="Sub" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Sub}"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="Margin" Value="0,2,0,0"/>
+    </Style>
+    <Style x:Key="RowTitle" TargetType="TextBlock">
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="13.5"/>
+    </Style>
+    <Style x:Key="CardHeader" TargetType="TextBlock">
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Foreground" Value="{DynamicResource Sub}"/>
+      <Setter Property="Margin" Value="21,4,0,8"/>
+    </Style>
+
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="CornerRadius" Value="16"/>
+      <Setter Property="Padding" Value="20,12"/>
+      <Setter Property="Margin" Value="0,0,0,18"/>
+      <Setter Property="Background" Value="{DynamicResource CardBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Rim}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style x:Key="Divider" TargetType="Border">
+      <Setter Property="Height" Value="1"/>
+      <Setter Property="Margin" Value="0,10"/>
+      <Setter Property="Background" Value="{DynamicResource Divider}"/>
+    </Style>
+
+    <!-- Glass pill button; "Primary" is the teal one. -->
+    <Style x:Key="Btn" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="Background" Value="{DynamicResource BtnBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Rim}"/>
+      <Setter Property="Padding" Value="16,7"/>
+      <Setter Property="MinWidth" Value="84"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid>
+              <Border x:Name="B" CornerRadius="17" Background="{TemplateBinding Background}"
+                      BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
+              <Border x:Name="Gloss" CornerRadius="17,17,4,4" Margin="2,2,2,0" Height="12" VerticalAlignment="Top"
+                      Background="{DynamicResource Gloss}" IsHitTestVisible="False"/>
+              <Border x:Name="Hover" CornerRadius="17" Background="{DynamicResource HoverWash}" Opacity="0"/>
+              <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="1"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Opacity" Value="0.75"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource Btn}">
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="Background" Value="{DynamicResource AccentGrad}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentRim}"/>
+    </Style>
+
+    <!-- iOS-style switch. -->
+    <Style x:Key="Switch" TargetType="CheckBox">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Border x:Name="Track" Width="46" Height="26" CornerRadius="13" Background="{DynamicResource TrackOff}"
+                    BorderBrush="{DynamicResource TrackRim}" BorderThickness="1">
+              <Ellipse x:Name="Knob" Width="20" Height="20" Margin="2,0,0,0" HorizontalAlignment="Left" Fill="White">
+                <Ellipse.Effect><DropShadowEffect BlurRadius="4" ShadowDepth="1" Opacity="0.3"/></Ellipse.Effect>
+              </Ellipse>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentGrad}"/>
+                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AccentRim}"/>
+                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                <Setter TargetName="Knob" Property="Margin" Value="0,0,2,0"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="Opacity" Value="0.88"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="TextBox">
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="CaretBrush" Value="{DynamicResource Fg}"/>
+      <Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
+      <Setter Property="Background" Value="{DynamicResource InputBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource InputRim}"/>
+      <Setter Property="Padding" Value="10,0"/>
+      <Setter Property="Height" Value="36"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border x:Name="B" CornerRadius="10" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="B" Property="BorderThickness" Value="1.5"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Slim scrollbar: a rounded glass thumb, no arrows or track. -->
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="8"/>
+      <Setter Property="MinWidth" Value="8"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Track x:Name="PART_Track" IsDirectionReversed="True" Margin="1,2">
+              <Track.Thumb>
+                <Thumb>
+                  <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                      <Border x:Name="T" CornerRadius="3" Background="{DynamicResource ScrollThumb}" Margin="1,0"/>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="T" Property="Background" Value="{DynamicResource Sub}"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+            </Track>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="PART_Track" Property="Visibility" Value="Hidden"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Sidebar navigation item: Tag = icon glyph. -->
+    <Style x:Key="Nav" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Margin" Value="0,0,0,4"/>
+      <Setter Property="GroupName" Value="nav"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Grid>
+              <Border x:Name="B" CornerRadius="10" Background="Transparent" BorderThickness="1" BorderBrush="Transparent"/>
+              <Border x:Name="Bar" Width="3" Height="16" CornerRadius="2" HorizontalAlignment="Left" Margin="1,0,0,0"
+                      Background="{DynamicResource Accent}" Opacity="0"/>
+              <StackPanel Orientation="Horizontal" Margin="14,10">
+                <TextBlock Text="{TemplateBinding Tag}" FontFamily="{StaticResource Icons}" FontSize="16" VerticalAlignment="Center" Width="20"/>
+                <ContentPresenter Margin="12,0,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource NavHover}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="B" Property="Background" Value="{DynamicResource NavSel}"/>
+                <Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Rim}"/>
+                <Setter TargetName="Bar" Property="Opacity" Value="1"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- segmented choice (which side the Pi's screen is on, pointer speed); shared with PiPair.xaml -->
+    <Style x:Key="Seg" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="GroupName" Value="side"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="B" CornerRadius="15" Padding="14,6" Margin="0,0,6,0" Background="{DynamicResource BtnBg}"
+                    BorderBrush="{DynamicResource Rim}" BorderThickness="1">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource NavSel}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="B" Property="Background" Value="{DynamicResource AccentGrad}"/>
+                <Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource AccentRim}"/>
+                <Setter Property="Foreground" Value="White"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="250"/>
+      <ColumnDefinition/>
+    </Grid.ColumnDefinitions>
+
+    <!-- ===== sidebar ===== -->
+    <Border Grid.Column="0" Background="{DynamicResource SideBg}">
+      <DockPanel Margin="18,16,18,18">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="2,0,0,28">
+          <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentGrad}" BorderBrush="{DynamicResource AccentRim}" BorderThickness="1">
+            <TextBlock Text="&#xE962;" FontFamily="{StaticResource Icons}" FontSize="19" Foreground="White"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+            <TextBlock Text="Pi Remote" FontSize="16" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI"/>
+            <TextBlock Text="Raspberry Pi companion" Style="{StaticResource Sub}" Margin="0"/>
+          </StackPanel>
+        </StackPanel>
+
+        <!-- live status -->
+        <Border DockPanel.Dock="Bottom" Style="{StaticResource Card}" Margin="0" Padding="14,12">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal">
+              <Ellipse x:Name="StatusDot" Width="10" Height="10" Fill="Gray" VerticalAlignment="Center"/>
+              <TextBlock x:Name="StatusText" Text="Starting..." Margin="9,0,0,0" FontWeight="SemiBold"/>
+            </StackPanel>
+            <TextBlock x:Name="StatusSub" Style="{StaticResource Sub}" Margin="19,3,0,0"/>
+            <Grid Margin="0,12,0,0">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Button x:Name="StopShare" Style="{StaticResource Btn}" MinWidth="0" Padding="4,6" IsEnabled="False"
+                      ToolTip="Stop using this laptop's keyboard and mouse on the Pi. Pi Remote keeps running.">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="&#xE71A;" FontFamily="{StaticResource Icons}" FontSize="12" VerticalAlignment="Center"/>
+                  <TextBlock Text="Stop sharing" Margin="6,0,0,0" FontSize="12.5"/>
+                </StackPanel>
+              </Button>
+              <Button x:Name="QuitSide" Grid.Column="2" Style="{StaticResource Btn}" MinWidth="0" Padding="12,6" Foreground="{DynamicResource Bad}"
+                      ToolTip="Close Pi Remote completely (stops sharing first).">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="&#xE7E8;" FontFamily="{StaticResource Icons}" FontSize="12" VerticalAlignment="Center"/>
+                  <TextBlock Text="Quit" Margin="6,0,0,0" FontSize="12.5"/>
+                </StackPanel>
+              </Button>
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <StackPanel>
+          <RadioButton x:Name="NavConn" Style="{StaticResource Nav}" Tag="&#xE839;" Content="Connection" IsChecked="True"/>
+          <RadioButton x:Name="NavGeneral" Style="{StaticResource Nav}" Tag="&#xE713;" Content="General"/>
+          <RadioButton x:Name="NavFiles" Style="{StaticResource Nav}" Tag="&#xE896;" Content="File transfer"/>
+          <RadioButton x:Name="NavAbout" Style="{StaticResource Nav}" Tag="&#xE946;" Content="About"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- ===== content ===== -->
+    <Grid Grid.Column="1" Margin="18,50,30,22">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition/>
+        <RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+      <TextBlock x:Name="PageTitle" Text="Connection" FontSize="28" FontWeight="SemiBold"
+                 FontFamily="Segoe UI Variable Display, Segoe UI" Margin="2,0,0,18"/>
+
+      <ScrollViewer x:Name="Scroller" Grid.Row="1" VerticalScrollBarVisibility="Visible" Padding="0,0,6,0">
+        <Grid Margin="0,0,0,6">
+          <!-- Connection -->
+          <StackPanel x:Name="PageConn">
+            <TextBlock Text="RASPBERRY PI" Style="{StaticResource CardHeader}"/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <StackPanel Margin="0,6">
+                  <TextBlock Text="Pi address" Style="{StaticResource RowTitle}"/>
+                  <TextBlock Text="IP address or host name of the Pi. Used for copied text, files and the touchpad; keyboard and mouse find the Pi by themselves." Style="{StaticResource Sub}"/>
+                  <Grid Margin="0,12,0,2">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBox x:Name="PiAddress"/>
+                    <Button x:Name="TestPi" Grid.Column="1" Content="Test" Style="{StaticResource Btn}" Margin="8,0,0,0" MinWidth="96"/>
+                  </Grid>
+                </StackPanel>
+                <TextBlock x:Name="TestPiResult" Style="{StaticResource Sub}" Margin="0,4,0,4" Visibility="Collapsed"/>
+                <Border Style="{StaticResource Divider}"/>
+                <Grid Margin="0,6">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                    <TextBlock Text="Pairing" Style="{StaticResource RowTitle}"/>
+                    <TextBlock x:Name="PairInfo" Style="{StaticResource Sub}"/>
+                  </StackPanel>
+                  <Button x:Name="PairAgain" Grid.Column="1" Content="Pair again..." Style="{StaticResource Btn}" VerticalAlignment="Center"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Text="KEYBOARD AND MOUSE" Style="{StaticResource CardHeader}"/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <!-- paired Pi (PiLink) -->
+                <Grid Margin="0,6">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                    <TextBlock x:Name="PlDevTitle" Text="Raspberry Pi" Style="{StaticResource RowTitle}"/>
+                    <TextBlock x:Name="PlDevInfo" Style="{StaticResource Sub}"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="PlPair" Content="Pair..." Style="{StaticResource Btn}"/>
+                    <Button x:Name="PlRemove" Content="Remove" Style="{StaticResource Btn}" Margin="8,0,0,0" Visibility="Collapsed"/>
+                  </StackPanel>
+                </Grid>
+                <!-- pairing steps: find, code, fingerprint -->
+                <Border x:Name="PlPairBox" Visibility="Collapsed" CornerRadius="12" Padding="14,12" Margin="0,4,0,8"
+                        Background="{DynamicResource NavSel}" BorderBrush="{DynamicResource Rim}" BorderThickness="1">
+                  <StackPanel>
+                    <TextBlock x:Name="PlPairText" Style="{StaticResource Sub}" Margin="0" TextWrapping="Wrap"/>
+                    <StackPanel x:Name="PlCodeRow" Orientation="Horizontal" Margin="0,10,0,0" Visibility="Collapsed">
+                      <TextBox x:Name="PlCode" Width="120" MaxLength="4" FontFamily="Cascadia Mono, Consolas" FontSize="18" HorizontalContentAlignment="Center"/>
+                      <Button x:Name="PlCodeOk" Content="Continue" Style="{StaticResource Primary}" Margin="8,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock x:Name="PlFp" Visibility="Collapsed" Margin="0,10,0,0" FontFamily="Cascadia Mono, Consolas" FontSize="22" FontWeight="SemiBold"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0" HorizontalAlignment="Right">
+                      <Button x:Name="PlMatch" Content="Matches" Style="{StaticResource Primary}" Visibility="Collapsed"/>
+                      <Button x:Name="PlCancel" Content="Cancel" Style="{StaticResource Btn}" Margin="8,0,0,0"/>
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Divider}"/>
+                <Grid Margin="0,6">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="Always allow this Pi" Style="{StaticResource RowTitle}"/>
+                    <TextBlock Text="When the Pi asks for the keyboard and mouse, share without asking." Style="{StaticResource Sub}"/>
+                  </StackPanel>
+                  <CheckBox x:Name="PlAlways" Grid.Column="1" Style="{StaticResource Switch}"/>
+                </Grid>
+                <Border Style="{StaticResource Divider}"/>
+                <StackPanel Margin="0,6">
+                  <TextBlock Text="Where is the Pi's screen?" Style="{StaticResource RowTitle}"/>
+                  <TextBlock Text="Move the pointer off this edge of the laptop screen to reach the Pi. Ctrl+Shift+Alt+Win always brings it back." Style="{StaticResource Sub}"/>
+                  <StackPanel Orientation="Horizontal" Margin="0,12,0,2">
+                    <RadioButton x:Name="SideLeft" Content="Left" Style="{StaticResource Seg}"/>
+                    <RadioButton x:Name="SideRight" Content="Right" Style="{StaticResource Seg}"/>
+                    <RadioButton x:Name="SideTop" Content="Above" Style="{StaticResource Seg}"/>
+                    <RadioButton x:Name="SideBottom" Content="Below" Style="{StaticResource Seg}"/>
+                  </StackPanel>
+                </StackPanel>
+                <Border Style="{StaticResource Divider}"/>
+                <StackPanel Margin="0,6">
+                  <TextBlock Text="Pointer speed on the Pi" Style="{StaticResource RowTitle}"/>
+                  <StackPanel Orientation="Horizontal" Margin="0,12,0,2">
+                    <RadioButton x:Name="Speed075" Content="Slower" GroupName="speed" Style="{StaticResource Seg}"/>
+                    <RadioButton x:Name="Speed100" Content="Normal" GroupName="speed" Style="{StaticResource Seg}"/>
+                    <RadioButton x:Name="Speed150" Content="Faster" GroupName="speed" Style="{StaticResource Seg}"/>
+                    <RadioButton x:Name="Speed200" Content="Fastest" GroupName="speed" Style="{StaticResource Seg}"/>
+                  </StackPanel>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- General -->
+          <StackPanel x:Name="PageGeneral" Visibility="Collapsed">
+            <TextBlock Text="STARTUP" Style="{StaticResource CardHeader}"/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <Grid Margin="0,6">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="Start Pi Remote when I sign in" Style="{StaticResource RowTitle}"/>
+                    <TextBlock Text="Runs quietly in the tray, ready for requests and files from the Pi." Style="{StaticResource Sub}"/>
+                  </StackPanel>
+                  <CheckBox x:Name="OptStartup" Grid.Column="1" Style="{StaticResource Switch}"/>
+                </Grid>
+                <Border Style="{StaticResource Divider}"/>
+                <Grid Margin="0,6">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="Show this window when I open Pi Remote" Style="{StaticResource RowTitle}"/>
+                    <TextBlock Text="Opening it from the Start menu shows settings. Starting at sign-in stays quiet." Style="{StaticResource Sub}"/>
+                  </StackPanel>
+                  <CheckBox x:Name="OptShowOnOpen" Grid.Column="1" Style="{StaticResource Switch}"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Text="WHILE SHARING" Style="{StaticResource CardHeader}"/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <Grid Margin="0,6">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="Share copied text" Style="{StaticResource RowTitle}"/>
+                    <TextBlock Text="Text you copy on either side can be pasted on the other." Style="{StaticResource Sub}"/>
+                  </StackPanel>
+                  <CheckBox x:Name="OptClipboard" Grid.Column="1" Style="{StaticResource Switch}"/>
+                </Grid>
+                <Border Style="{StaticResource Divider}"/>
+                <Grid Margin="0,6">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="Touchpad gestures on the Pi" Style="{StaticResource RowTitle}"/>
+                    <TextBlock Text="Two-finger scroll, swipes and pinch go to the Pi while the pointer is on its screen." Style="{StaticResource Sub}"/>
+                  </StackPanel>
+                  <CheckBox x:Name="OptTouch" Grid.Column="1" Style="{StaticResource Switch}"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Text="MONITOR" Style="{StaticResource CardHeader}"/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <Grid Margin="0,6">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="Win + Alt + M switches the monitor" Style="{StaticResource RowTitle}"/>
+                    <TextBlock Text="Toggles the LG monitor input between this laptop and the Pi." Style="{StaticResource Sub}"/>
+                  </StackPanel>
+                  <CheckBox x:Name="OptHotkey" Grid.Column="1" Style="{StaticResource Switch}"/>
+                </Grid>
+                <Border Style="{StaticResource Divider}"/>
+                <Grid Margin="0,6">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                    <TextBlock Text="Switch now" Style="{StaticResource RowTitle}"/>
+                    <TextBlock Text="Takes effect immediately." Style="{StaticResource Sub}"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="MonLaptop" Content="Show laptop" Style="{StaticResource Btn}"/>
+                    <Button x:Name="MonPi" Content="Show Pi" Style="{StaticResource Btn}" Margin="8,0,0,0"/>
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- File transfer -->
+          <StackPanel x:Name="PageFiles" Visibility="Collapsed">
+            <TextBlock Text="SSH LOGIN TO THE PI" Style="{StaticResource CardHeader}"/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <StackPanel Margin="0,6">
+                  <TextBlock Text="Username and port" Style="{StaticResource RowTitle}"/>
+                  <TextBlock Text="The Pi account files are copied from, and its SSH port (usually 22)." Style="{StaticResource Sub}"/>
+                  <Grid Margin="0,12,0,2">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBox x:Name="SshUser"/>
+                    <TextBox x:Name="SshPort" Grid.Column="1" Width="96" Margin="8,0,0,0" HorizontalContentAlignment="Center"/>
+                  </Grid>
+                </StackPanel>
+                <Border Style="{StaticResource Divider}"/>
+                <StackPanel Margin="0,6">
+                  <TextBlock Text="Key file (optional)" Style="{StaticResource RowTitle}"/>
+                  <TextBlock Text="Leave empty to use your default SSH key." Style="{StaticResource Sub}"/>
+                  <Grid Margin="0,12,0,2">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBox x:Name="SshKey"/>
+                    <Button x:Name="BrowseKey" Grid.Column="1" Content="Browse..." Style="{StaticResource Btn}" Margin="8,0,0,0" MinWidth="96"/>
+                  </Grid>
+                </StackPanel>
+                <Border Style="{StaticResource Divider}"/>
+                <Grid Margin="0,6">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                    <TextBlock Text="Check the login" Style="{StaticResource RowTitle}"/>
+                    <TextBlock x:Name="SshResult" Text="Host key always checked. No password stored." Style="{StaticResource Sub}"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="SetupKey" Content="Set up SSH key..." Style="{StaticResource Btn}"/>
+                    <Button x:Name="TestSsh" Content="Test" Style="{StaticResource Btn}" Margin="8,0,0,0"/>
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Text="RECEIVED FILES" Style="{StaticResource CardHeader}"/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel Margin="0,6">
+                <TextBlock Text="Save files to" Style="{StaticResource RowTitle}"/>
+                <TextBlock Text="You always choose Accept or Decline first. Existing files are never overwritten." Style="{StaticResource Sub}"/>
+                <Grid Margin="0,12,0,2">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBox x:Name="DestFolder"/>
+                  <Button x:Name="BrowseDest" Grid.Column="1" Content="Browse..." Style="{StaticResource Btn}" Margin="8,0,0,0" MinWidth="96"/>
+                  <Button x:Name="OpenDest" Grid.Column="2" Content="Open" Style="{StaticResource Btn}" Margin="8,0,0,0"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- About -->
+          <StackPanel x:Name="PageAbout" Visibility="Collapsed">
+            <Border Style="{StaticResource Card}" Padding="22,20">
+              <StackPanel Orientation="Horizontal">
+                <Border Width="64" Height="64" CornerRadius="18" Background="{DynamicResource AccentGrad}" BorderBrush="{DynamicResource AccentRim}" BorderThickness="1">
+                  <TextBlock Text="&#xE962;" FontFamily="{StaticResource Icons}" FontSize="30" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel Margin="18,0,0,0" VerticalAlignment="Center" MaxWidth="420">
+                  <TextBlock Text="Pi Remote for Windows" FontSize="18" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="AboutVersion" Style="{StaticResource Sub}"/>
+                  <TextBlock Text="Shares this laptop's keyboard and mouse with your Raspberry Pi, syncs copied text, switches the monitor and receives files sent from the Pi."
+                             Style="{StaticResource Sub}" Margin="0,8,0,0"/>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+            <TextBlock Text="FOLDERS" Style="{StaticResource CardHeader}"/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <Grid Margin="0,6">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                    <TextBlock Text="Settings and logs" Style="{StaticResource RowTitle}"/>
+                    <TextBlock x:Name="DataDir" Style="{StaticResource Sub}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                  </StackPanel>
+                  <Button x:Name="OpenData" Grid.Column="1" Content="Open" Style="{StaticResource Btn}" VerticalAlignment="Center"/>
+                </Grid>
+                <Border Style="{StaticResource Divider}"/>
+                <Grid Margin="0,6">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                    <TextBlock Text="Program folder" Style="{StaticResource RowTitle}"/>
+                    <TextBlock x:Name="AppDir" Style="{StaticResource Sub}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                  </StackPanel>
+                  <Button x:Name="OpenApp" Grid.Column="1" Content="Open" Style="{StaticResource Btn}" VerticalAlignment="Center"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Grid>
+      </ScrollViewer>
+
+      <!-- footer -->
+      <Grid Grid.Row="2" Margin="0,14,14,0">
+        <TextBlock x:Name="SaveNote" VerticalAlignment="Center" Style="{StaticResource Sub}" Margin="4,0,0,0"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button x:Name="CloseBtn" Content="Close" Style="{StaticResource Btn}"/>
+          <Button x:Name="SaveBtn" Content="Save" Style="{StaticResource Primary}" Margin="10,0,0,0" MinWidth="104"/>
+        </StackPanel>
+      </Grid>
+    </Grid>
+  </Grid>
+</Window>
