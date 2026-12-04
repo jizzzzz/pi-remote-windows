@@ -18,8 +18,12 @@ try {
     Add-Type -Namespace PiRemote -Name Dpi -MemberDefinition @"
 [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);
 "@
     if (-not [PiRemote.Dpi]::SetProcessDpiAwarenessContext([IntPtr](-2))) { [void][PiRemote.Dpi]::SetProcessDPIAware() }   # -2 = system aware
+    # Own taskbar identity: without it Windows groups our windows under powershell.exe and shows
+    # the PowerShell icon on the taskbar. Same id as the notifications ($AppId below).
+    [void][PiRemote.Dpi]::SetCurrentProcessExplicitAppUserModelID('PiRemote.Companion')
 } catch {}
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic, System.Net.Http
 
