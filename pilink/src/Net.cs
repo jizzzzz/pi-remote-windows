@@ -570,7 +570,7 @@ namespace PiLink
             {
                 case "share_request":
                     log(c.Peer.Name + ": share requested");
-                    if (c.Peer.AlwaysAllow) { SendCtrl(c, W.D("t", "share_accept")); emit(W.D("ev", "notice", "text", "Sharing with " + c.Peer.Name + " (always allowed)")); }
+                    if (c.Peer.AlwaysAllow) { log(c.Peer.Name + ": accepted without asking (always allow is on)"); SendCtrl(c, W.D("t", "share_accept")); emit(W.D("ev", "notice", "text", "Sharing with " + c.Peer.Name + " (always allowed)")); }
                     else emit(W.D("ev", "share_request", "id", c.Peer.IdHex, "name", c.Peer.Name));
                     break;
                 case "share_state":
@@ -764,7 +764,13 @@ namespace PiLink
 
         public void SetAlwaysAllow(string idHex, bool v)
         {
-            lock (L) { var p = store.Snapshot().FirstOrDefault(x => x.IdHex == idHex); if (p != null) { p.AlwaysAllow = v; store.Save(); EmitDevices(); } }
+            lock (L)
+            {
+                var p = store.Snapshot().FirstOrDefault(x => x.IdHex == idHex);
+                if (p == null || p.AlwaysAllow == v) return;
+                p.AlwaysAllow = v; store.Save(); EmitDevices();
+                log(p.Name + ": always allow " + (v ? "on (share requests are accepted without asking)" : "off (share requests ask first)"));
+            }
         }
 
         public void ResetIdentity()
