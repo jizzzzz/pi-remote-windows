@@ -3,7 +3,7 @@
 Use a Windows laptop's keyboard, mouse and touchpad on a Raspberry Pi, with clipboard sync and file
 transfer both ways. Everything goes over **PiLink** (encrypted UDP 4260 for input and control, encrypted TCP
 4260 streams for long copied text and files; `docs/PiLink-Windows-spec.md`). The Pi side is the PiLink
-daemon, which lives on the Pi (`~/pilink`). There is no HTTP port, token or SSH setup.
+daemon, published as [jizzzzz/pilink](https://github.com/jizzzzz/pilink). There is no HTTP port, token or SSH setup.
 
 ## Install
 
