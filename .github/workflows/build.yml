@@ -1,0 +1,55 @@
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell   # Windows PowerShell 5.1, which build.ps1 is written for
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build and run the PiLink tests
+        run: .\build.ps1
+
+      - name: Silent install and uninstall
+        run: |
+          $setup = (Get-ChildItem dist\PiRemote-Setup-*.exe).FullName
+          $version = (Get-Content VERSION -Raw).Trim()
+          $dir = "$env:LOCALAPPDATA\Programs\Pi Remote"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PiRemote'
+          function Run($exe, $arguments) {
+              $p = Start-Process $exe $arguments -PassThru
+              $null = $p.Handle   # without this, ExitCode can be empty
+              if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "$exe $arguments did not finish in 2 minutes" }
+              if ($p.ExitCode -ne 0) { throw "$exe $arguments exited with $($p.ExitCode)" }
+          }
+
+          Run $setup '/S'
+          foreach ($f in 'Pi Remote.exe', 'Uninstall.exe', 'PiLink\bin\PiLink.exe') {
+              if (-not (Test-Path "$dir\$f")) { throw "not installed: $f" }
+          }
+          $found = (Get-ItemProperty $key).DisplayVersion
+          if ($found -ne $version) { throw "registered version is '$found', expected '$version'" }
+
+          Run "$dir\Uninstall.exe" '/uninstall /S'
+          if (Test-Path $key) { throw 'the uninstall entry is still registered' }
+          for ($i = 0; (Test-Path $dir) -and $i -lt 30; $i++) { Start-Sleep 1 }   # removed just after the exe exits
+          if (Test-Path $dir) { throw "still there after uninstall: $dir" }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PiRemote-Setup
+          path: dist/PiRemote-Setup-*.exe
+          if-no-files-found: error

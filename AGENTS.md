@@ -12,7 +12,7 @@ Downloads and user docs live in [jizzzzz/PiRemote](https://github.com/jizzzzz/Pi
 
 ## Build and tests (Windows only)
 
-Needs Windows 10/11, .NET Framework 4.8 and the Visual Studio 2022 Build Tools (`csc.exe`); run from
+Needs Windows 10/11, .NET Framework 4.8 and Visual Studio 2022 or its Build Tools (`csc.exe`); run from
 Windows PowerShell 5.1:
 
 ```powershell
@@ -22,7 +22,8 @@ Windows PowerShell 5.1:
 
 - The tests are PiLink's protocol test vectors (`pilink\tests\Vectors.cs` against
   `pilink\tests\test-vectors.json`) and the key-map check (`pilink\tests\Keys.cs`).
-- There is no CI yet, and nothing here builds on Linux or macOS. If you cannot run `build.ps1`, say so in
+- GitHub Actions (`.github/workflows/build.yml`) runs `build.ps1` and a silent install and uninstall on every
+  pull request. Nothing here builds on Linux or macOS. If you cannot run `build.ps1`, say so in
   the pull request; don't claim a build or test result you did not see.
 - `pilink\tests\test-vectors.json` must be the same file as `docs/test-vectors.json` in the pilink repo.
 

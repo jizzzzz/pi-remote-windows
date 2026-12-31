@@ -22,7 +22,7 @@ confirm the fingerprint on both screens.
 
 ## Build
 
-Needs Windows 10/11 with .NET Framework 4.8 and the Visual Studio 2022 Build Tools (for `csc.exe`). From
+Needs Windows 10/11 with .NET Framework 4.8 and Visual Studio 2022 or its Build Tools (for `csc.exe`). From
 Windows PowerShell:
 
 ```powershell
@@ -33,6 +33,9 @@ Windows PowerShell:
 The version comes from `VERSION`. The tests are PiLink's protocol test vectors (`pilink\tests\Vectors.cs`
 against `test-vectors.json`) and the key map check (`pilink\tests\Keys.cs`: every key as the low-level hook
 reports it, including Right Shift's extended `E0 36`, plus a sweep of the current keyboard layout).
+
+GitHub Actions runs the same build on every pull request and push to `main`, then installs and uninstalls the
+result silently. The installer it built is attached to the run.
 
 ## Layout
 
