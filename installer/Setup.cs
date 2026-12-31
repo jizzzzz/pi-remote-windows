@@ -34,10 +34,17 @@ static class Setup
     static readonly string DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PiRemote");
     static string Launcher { get { return Path.Combine(InstallDir, "Pi Remote.exe"); } }
     static string UninstallExe { get { return Path.Combine(InstallDir, "Uninstall.exe"); } }
-    static string StartMenuLnk { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppName + ".lnk"); } }
-    static string StartupLnk { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), AppName + ".lnk"); } }
+    static string StartMenuLnk { get { return ShortcutPath(Environment.SpecialFolder.Programs); } }
+    static string StartupLnk { get { return ShortcutPath(Environment.SpecialFolder.Startup); } }
+
+    // DoNotVerify: on a new account the folder may not exist yet, and GetFolderPath would then return "".
+    static string ShortcutPath(Environment.SpecialFolder folder)
+    {
+        return Path.Combine(Environment.GetFolderPath(folder, Environment.SpecialFolderOption.DoNotVerify), AppName + ".lnk");
+    }
 
     static bool silent;
+    static bool shortcutFailed;     // the app works without its shortcuts, so this does not stop the install
 
     [STAThread]
     static int Main(string[] args)
@@ -91,8 +98,9 @@ static class Setup
         if (!SamePath(self, UninstallExe)) File.Copy(self, UninstallExe, true);
 
         say("Creating shortcuts...");
-        MakeShortcut(StartMenuLnk, "");
-        MakeShortcut(StartupLnk, "-Autostart");
+        shortcutFailed = false;
+        TryMakeShortcut(StartMenuLnk, "");
+        TryMakeShortcut(StartupLnk, "-Autostart");
 
         say("Registering with Windows...");
         using (var k = Registry.CurrentUser.CreateSubKey(UninstallKey))
@@ -190,8 +198,14 @@ static class Setup
         Thread.Sleep(300);
     }
 
+    static void TryMakeShortcut(string lnk, string args)
+    {
+        try { MakeShortcut(lnk, args); } catch { shortcutFailed = true; }
+    }
+
     static void MakeShortcut(string lnk, string args)
     {
+        Directory.CreateDirectory(Path.GetDirectoryName(lnk));
         Type t = Type.GetTypeFromProgID("WScript.Shell");
         object sh = Activator.CreateInstance(t);
         try
@@ -292,7 +306,7 @@ static class Setup
                     UseWaitCursor = false;
                     if (err != null) { status.ForeColor = Color.Firebrick; status.Text = "Setup failed: " + err.Message; cancel.Enabled = true; return; }
                     done = true;
-                    status.Text = "Pi Remote " + Version.Text + " is installed.";
+                    status.Text = "Pi Remote " + Version.Text + " is installed" + (shortcutFailed ? ", but a shortcut could not be created." : ".");
                     go.Text = "Finish"; go.Enabled = true; cancel.Visible = false;
                 }, null);
             }) { IsBackground = true }.Start();
