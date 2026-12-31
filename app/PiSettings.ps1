@@ -3,7 +3,7 @@
 # While the window is open its timer keeps running the tray loop (Step-Main), so polling,
 # file offers, clipboard sync and keyboard/mouse sharing carry on as normal.
 
-$AppVersion = '3.1.0 (4 Dec 2026)'
+$AppVersion = '3.1.1 (31 Dec 2026)'
 $script:settingsWin = $null
 
 function Open-Folder([string]$d) {
