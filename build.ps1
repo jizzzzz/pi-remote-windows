@@ -1,13 +1,12 @@
 # Builds the Pi Remote installer: dist\PiRemote-Setup-<version>.exe
 #   .\build.ps1              build PiLink, run its tests, build the launcher and the installer
 #   .\build.ps1 -SkipTests   same without the PiLink tests
-# Needs only Windows (.NET Framework 4.8) and the VS Build Tools Roslyn compiler (csc.exe). Windows PowerShell 5.1.
+# Needs only Windows (.NET Framework 4.8) and the Roslyn compiler (csc.exe) from Visual Studio or its Build Tools. Windows PowerShell 5.1.
 param([switch]$SkipTests)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $version = (Get-Content "$root\VERSION" -Raw).Trim()
-$csc = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
-if (-not (Test-Path $csc)) { throw "csc.exe not found at $csc (install Visual Studio 2022 Build Tools)" }
+$csc = & "$root\find-csc.ps1"
 $fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 $build = Join-Path $root 'build'
 $stage = Join-Path $build 'stage'

@@ -1,8 +1,8 @@
-# Builds PiLink.exe (and the test-vector checker with -Tests) with the VS Build Tools Roslyn compiler.
+# Builds PiLink.exe (and the test-vector checker with -Tests) with the Roslyn compiler.
 param([switch]$Tests, [switch]$Keys)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$csc = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
+$csc = & "$root\..\find-csc.ps1"
 $fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 $bc = Join-Path $root 'lib\BouncyCastle.Cryptography.dll'
 $out = Join-Path $root 'bin'
